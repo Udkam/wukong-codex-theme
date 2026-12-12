@@ -1,5 +1,14 @@
 # 当前预览
 
+## Windows Codex 26.1209.2770.0 普通对话底部（2026-12-12）
+
+从新版安装包提取 `ThreadScrollLayout` 的原生样式，使用实际底部容器结构和示例内容。左列以旧主题规则复现压住壁纸的底部黑条，右列展示修正后的底部。四张图均为组件夹具。
+
+| 模式 | 修正前 | 修正后 |
+| --- | --- | --- |
+| 深色 | ![深色底部修正前](dark-thread-footer-column-before-fixture-20261212.png) | ![深色底部修正后](dark-thread-footer-column-after-fixture-20261212.png) |
+| 浅色 | ![浅色底部修正前](light-thread-footer-column-before-fixture-20261212.png) | ![浅色底部修正后](light-thread-footer-column-after-fixture-20261212.png) |
+
 ## v0.18.18／v136 新版首页输入框绘制归属（2026-12-04）
 
 由 Windows Codex 26.1123.13983.0 的实际 Root、Body 展示工厂、当前原生 CSS 与示例内容生成。展示主题高光只位于原生圆角底板；透明布局外层不再获得方形高光。覆盖直接／托管首页及单多行、附件状态的检查另记验证记录。图片是组件夹具，不含实际聊天或草稿；用户已实机确认输入框左下角恢复圆角。

@@ -166,6 +166,10 @@ test('unmanaged native entry performs one CDP check instead of a six-second prob
   );
   assert.doesNotMatch(launchHandler, /Stopwatch|ElapsedMilliseconds|WaitOne\(|Thread\.Sleep|Task\.Delay/);
   assert.match(launchHandler, /if \(HasCodexCdp\(\)\)/);
+  assert.match(supervisor, /packagedProfilePath = ResolvePackagedProfilePath\(localAppData\)/);
+  assert.match(supervisor, /File\.ReadAllText\(bridgePath, Encoding\.UTF8\),\s*@"\(\?m\)\^const activationAumid/);
+  assert.match(supervisor, /"Packages", aumid\.Groups\[1\]\.Value,\s*"LocalCache", "Roaming", "Codex", "web", "Codex"/);
+  assert.match(supervisor, /HasCodexCdp\(packagedProfilePath\) \|\| HasCodexCdp\(profilePath\)/);
 });
 
 test('auxiliary official windows preserve a confirmed managed process tree before probing transient CDP state', () => {

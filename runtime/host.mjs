@@ -167,13 +167,20 @@ export const resolveHostPaths = ({
     : repository
       ? repositoryStateRoot({ root: rootPath, env })
       : path.join(env.USERPROFILE || os.homedir(), '.codex', 'themes', RETAINED_THEME_DIRECTORY);
-  const profilePath = portable
-    ? path.join(stateRoot, 'profile')
-    : path.join(env.APPDATA || path.join(env.USERPROFILE || os.homedir(), 'AppData', 'Roaming'), 'Codex', 'web', 'Codex');
+  const appData = path.join(env.USERPROFILE || os.homedir(), 'AppData');
+  const profileSuffix = ['Codex', 'web', 'Codex'];
+  const roamingProfile = path.join(env.APPDATA || path.join(appData, 'Roaming'), ...profileSuffix);
+  const packageFamily = String(appxAumid || '').split('!', 1)[0];
+  const profilePaths = portable ? [path.join(stateRoot, 'profile')] : [roamingProfile];
+  if (!portable && /^[A-Za-z0-9.-]+_[A-Za-z0-9]+$/u.test(packageFamily)) {
+    profilePaths.unshift(path.join(env.LOCALAPPDATA || path.join(appData, 'Local'),
+      'Packages', packageFamily, 'LocalCache', 'Roaming', ...profileSuffix));
+  }
   return {
     rootPath,
     stateRoot: normalizePath(stateRoot),
-    profilePath: normalizePath(profilePath),
+    profilePath: normalizePath(profilePaths[0]),
+    profilePaths: profilePaths.map(normalizePath),
     requestDirectory: normalizePath(path.join(stateRoot, 'requests')),
     eventPath: normalizePath(path.join(stateRoot, 'runtime-events.jsonl')),
     markerPath: normalizePath(path.join(rootPath, 'package.json')),
@@ -760,41 +767,51 @@ export const readDevToolsPort = ({ profilePath, notBefore = 0 }) => {
   } catch { return null; }
 };
 
-export const waitForDevToolsPort = ({
-  profilePath,
+export const waitForDevToolsChannel = ({
+  profilePaths,
   notBefore = 0,
   timeoutMs = STARTUP_TIMEOUT_MS,
   signals = null
 }) => {
-  fs.mkdirSync(profilePath, { recursive: true });
-  const current = readDevToolsPort({ profilePath, notBefore });
+  const readChannel = () => {
+    for (const profilePath of profilePaths) {
+      const port = readDevToolsPort({ profilePath, notBefore });
+      if (port) return { port, profilePath };
+    }
+    return null;
+  };
+  const current = readChannel();
   if (current) return Promise.resolve(current);
   if (signals?.disableRequested || signals?.terminateRequested) return Promise.resolve(null);
   return new Promise((resolve, reject) => {
     let settled = false;
-    let watcher = null;
+    let probe = null;
     let timeout = null;
     let unsubscribe = null;
-    const finish = (error, port) => {
+    const finish = (error, channel) => {
       if (settled) return;
       settled = true;
       clearTimeout(timeout);
-      watcher?.close();
+      clearTimeout(probe);
       unsubscribe?.();
       if (error) reject(error);
-      else resolve(port);
+      else resolve(channel);
     };
-    watcher = fs.watch(profilePath, { persistent: false }, () => {
-      const port = readDevToolsPort({ profilePath, notBefore });
-      if (port) finish(null, port);
-    });
+    // OWL can create the redirected AppX profile during activation. Probe only
+    // during startup so discovering it does not require creating profile folders.
+    const check = () => {
+      const channel = readChannel();
+      if (channel) finish(null, channel);
+      else probe = setTimeout(check, 120);
+    };
+    timeout = setTimeout(() => finish(Error('Timed out waiting for the managed loopback channel')), timeoutMs);
     if (signals?.subscribe) {
       unsubscribe = signals.subscribe(() => {
         if (signals.disableRequested || signals.terminateRequested) finish(null, null);
       });
       if (signals.disableRequested || signals.terminateRequested) finish(null, null);
     }
-    timeout = setTimeout(() => finish(Error('Timed out waiting for the managed loopback channel')), timeoutMs);
+    if (!settled) check();
   });
 };
 
@@ -811,19 +828,18 @@ export const findLiveDevToolsPort = async ({ profilePath, dependencies = {} }) =
   }
 };
 
-export const findReusableDevToolsPort = async ({ profilePath, dependencies = {} }) => {
+export const findReusableDevToolsChannel = async ({ profilePaths, dependencies = {} }) => {
   const targetsFor = dependencies.getTargets || getTargets;
   const targetMatches = dependencies.isCodexTarget || isCodexTarget;
-  const live = await findLiveDevToolsPort({ profilePath, dependencies });
-  if (!live) return null;
-  try {
-    const { port, identity } = live;
-    const targets = (await targetsFor(port)).filter(targetMatches);
-    if (!targets.length) return null;
-    return { port, identity, targets: targets.length };
-  } catch {
-    return null;
+  for (const profilePath of profilePaths) {
+    const live = await findLiveDevToolsPort({ profilePath, dependencies });
+    if (!live) continue;
+    try {
+      const targets = (await targetsFor(live.port)).filter(target => targetMatches(target));
+      if (targets.length) return { ...live, profilePath, targets: targets.length };
+    } catch { }
   }
+  return null;
 };
 
 const quoteWindowsArgument = value => {
@@ -981,7 +997,7 @@ const validateThemeRoot = ({ paths, portable, repository, official }) => {
       throw Error('Native AppX activation package identity is incomplete');
     }
   }
-  for (const candidate of [paths.stateRoot, paths.profilePath, paths.requestDirectory]) {
+  for (const candidate of [paths.stateRoot, ...paths.profilePaths, paths.requestDirectory]) {
     assertDirectPath(candidate, 'Managed lifecycle path', { allowMissing: true });
   }
 };
@@ -1115,11 +1131,12 @@ export async function runHost({
   const session = crypto.randomUUID().replaceAll('-', '');
   const disableRequest = path.join(paths.requestDirectory, `disable-${session}.request`);
   const launchStarted = Date.now();
-  const reusable = await findReusableDevToolsPort({ profilePath: paths.profilePath });
+  const reusable = await findReusableDevToolsChannel({ profilePaths: paths.profilePaths });
   let port = reusable?.port || null;
   let rootPid = null;
   let launchMode = 'reattached-live-channel';
   if (port) {
+    paths.profilePath = reusable.profilePath;
     const activation = spawnOfficialActivation({
       chatGpt: official.chatGpt,
       profilePath: paths.profilePath,
@@ -1180,11 +1197,15 @@ export async function runHost({
   let watcherPromise;
   try {
     if (!port) {
-      port = await waitForDevToolsPort({
-        profilePath: paths.profilePath,
+      const channel = await waitForDevToolsChannel({
+        profilePaths: paths.profilePaths,
         notBefore: launchStarted,
         signals
       });
+      if (channel) {
+        port = channel.port;
+        paths.profilePath = channel.profilePath;
+      }
     }
     if (!port) {
       const result = {

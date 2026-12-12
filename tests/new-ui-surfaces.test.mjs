@@ -453,9 +453,9 @@ test('current main and viewer header fades retain native visibility, geometry an
       :root{--color-surface:rgb(24,25,26)}:root[data-theme="light"]{--color-surface:rgb(248,249,250)}
       body{margin:0}.fixture-area{position:relative;height:140px;width:100%;isolation:isolate}
       #interactive,#nonempty{top:70px}button{padding:8px;border:2px solid #789;border-radius:9px;background:#456;color:#fff}
-    </style><div id="root"><main class="fixture-area" data-app-shell-main-surface="default">${shellHtml(mainFade)}${shellHtml(interactive)}${shellHtml(nonempty)}</main>
+    </style><div id="root"><main class="fixture-area" data-app-shell-main-surface="default"><div id="main-fade-owner" class="${shell.fades.main.parentClasses}">${shellHtml(mainFade)}${shellHtml(interactive)}${shellHtml(nonempty)}</div></main>
       <header class="fixture-area" data-testid="viewer-header" data-viewer-content-fade="true">${shellHtml(viewerFade)}<button id="viewer-control">Native toolbar action</button></header>
-      <header class="fixture-area">${shellHtml(ordinary)}</header><div class="fixture-area">${shellHtml(outside)}</div></div></html>`);
+      <header class="fixture-area">${shellHtml(ordinary)}</header><div class="fixture-area ${shell.fades.main.parentClasses}">${shellHtml(outside)}</div></div></html>`);
     const capture = () => page.evaluate(() => Object.fromEntries(['main-fade','viewer-fade','outside-fade','ordinary-header-fade','interactive','nonempty','viewer-control'].map(id => {
       const e = document.getElementById(id), r = e.getBoundingClientRect(), s = getComputedStyle(e);
       return [id, { geometry: [r.x,r.y,r.width,r.height,s.position,s.inset,s.borderRadius,s.borderWidth,s.padding,s.font,
@@ -474,12 +474,12 @@ test('current main and viewer header fades retain native visibility, geometry an
     await page.addStyleTag({ content: theme });
     for (const mode of ['dark','light']) for (const width of [720,1280]) for (const visible of [true,false]) for (const hidden of [true,false]) {
       await page.setViewportSize({ width, height: 800 });
-      const render = shell.fades.main.render({ visible, hidden });
-      await page.evaluate(({ mode, render }) => {
+      await page.evaluate(({ mode, visible, hidden, inactiveClass }) => {
         document.documentElement.classList.remove('forge-ink-mountain');
         Object.assign(document.documentElement.dataset, { theme: mode, forgeNativeTheme: mode, forgeBackgroundReady: 'true' });
-        const fade = document.getElementById('main-fade'); fade.className = render.props.className; fade.hidden = render.props.hidden;
-      }, { mode, render });
+        document.getElementById('main-fade-owner').classList.toggle(inactiveClass, !visible);
+        document.getElementById('main-fade').hidden = hidden;
+      }, { mode, visible, hidden, inactiveClass: shell.fades.main.inactiveClass });
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       const native = await capture();
       await page.evaluate(() => document.documentElement.classList.add('forge-ink-mountain'));

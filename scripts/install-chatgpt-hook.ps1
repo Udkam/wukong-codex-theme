@@ -123,6 +123,7 @@ $bridgeScript = @"
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 
 const themeRoot = $rootLiteral;
 const portable = $portableLiteral;
@@ -140,7 +141,6 @@ const appRoot = path.resolve(path.dirname(process.execPath), '..', '..', '..');
 const official = path.join(appRoot, 'ChatGPT.exe');
 const themeAvailable = [marker, host, theme, style, ...(portable ? [] : [activator])]
   .every(candidate => fs.existsSync(candidate));
-const profile = path.join(process.env.APPDATA || path.join(process.env.USERPROFILE, 'AppData', 'Roaming'), 'Codex', 'web', 'Codex');
 
 const officialProcessIsRunning = () => {
   const tasklist = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tasklist.exe');
@@ -153,25 +153,9 @@ const officialProcessIsRunning = () => {
 };
 
 const hasReusableCodexChannel = async () => {
-  try {
-    const port = Number(fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split(/\r?\n/, 1)[0]);
-    if (!Number.isInteger(port) || port < 1024 || port > 65535) return false;
-    const response = await fetch('http://127.0.0.1:' + port + '/json/list', { signal: AbortSignal.timeout(5_000) });
-    if (!response.ok) return false;
-    const targets = await response.json();
-    return Array.isArray(targets) && targets.some(target => {
-      let avatarOverlay = false;
-      try {
-        avatarOverlay = new URL(target?.url || '').searchParams.get('initialRoute') === '/avatar-overlay';
-      } catch {}
-      return target?.type === 'page' && !avatarOverlay && (
-        /^app:\/\/codex\//.test(target.url || '') ||
-        (/^app:\/\/-\/index\.html(?:[?#]|$)/.test(target.url || ''))
-      );
-    });
-  } catch {
-    return false;
-  }
+  const { resolveHostPaths, findReusableDevToolsChannel } = await import(pathToFileURL(host).href);
+  const { profilePaths } = resolveHostPaths({ root: themeRoot, portable, repository, appxAumid: activationAumid });
+  return Boolean(await findReusableDevToolsChannel({ profilePaths }));
 };
 
 const showBlockedLaunch = () => {

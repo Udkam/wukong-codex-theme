@@ -38,11 +38,14 @@ export const loadNativeShell = (options = {}) => {
   assert.equal(rounded.type, 'LogicalExpression');
   assert.equal(rounded.left.type, 'Identifier');
   assert.equal(text(rounded.right), 'rounded-e-xl-base');
-  const inset = prop(prop(props, 'style'), 'insetInlineStart');
+  const insetMotion = value(assignment(owner, prop(prop(props, 'style'), 'insetInlineStart').name,
+    node => node?.type === 'CallExpression'));
+  const inset = value(assignment(owner, insetMotion.arguments[0]?.name,
+    node => node?.type === 'ArrowFunctionExpression')).body;
   assert.equal(inset.type, 'ConditionalExpression');
   assert.equal(inset.test.type, 'Identifier');
-  assert.equal(inset.consequent.type, 'Identifier');
-  assert.equal(inset.alternate.value, 0);
+  assert.equal(key(inset.consequent.callee?.property), 'get');
+  assert.equal(text(inset.alternate), '0px');
   const backingBinding = one(owner.nodes.filter(node => node.type === 'AssignmentExpression' &&
     node.right.type === 'LogicalExpression' && node.right.right === call), 'Native backing presence branch changed');
   const workspaceCall = one(owner.nodes.filter(node => node.type === 'CallExpression' && isTrue(prop(node.arguments[1], 'data-app-shell-workspace'))),
@@ -65,9 +68,12 @@ export const loadNativeShell = (options = {}) => {
   'Native frame render association changed');
   const frameTransport = one(nodes(record.ast).filter(node => node.type === 'FunctionDeclaration' && node.id.name === frameCall.arguments[0]?.name),
     'Native frame transport renderer changed');
-  assert.ok(nodes(frameTransport).some(node => node.type === 'CallExpression' && key(node.arguments[0]?.property) === 'div' &&
-    node.arguments[1]?.properties.some(item => item.type === 'SpreadElement')),
-  'Native frame props must reach the motion div');
+  const frameElements = nodes(frameTransport);
+  const frameHost = one(frameElements.filter(node => node.type === 'VariableDeclarator' && node.init?.operator === '??' &&
+    key(node.init.left?.expression?.property) === 'Frame' && key(node.init.right?.property) === 'div'),
+  'Native frame must retain its motion div fallback');
+  assert.ok(frameElements.some(node => node.type === 'CallExpression' && node.arguments[0]?.name === frameHost.id.name &&
+    node.arguments[1]?.properties.some(item => item.type === 'SpreadElement')), 'Native frame props must reach the layout host');
   const renderFrame = ({ hasPageSurface = true, applicationMenuBar = false, sidebarOpen = true,
     featureNavigation = true, trailingSidebar = false, children = null } = {}) => {
     const values = {
@@ -89,12 +95,12 @@ export const loadNativeShell = (options = {}) => {
   const renderBacking = ({ sidebarOpen = true, leftInset = 308, trailingSidebar = false } = {}) => ({ tag: 'div', props: {
     'aria-hidden': true, 'data-app-shell-surface-backing': true,
     className: evaluate(classExpression, { [rounded.left.name]: trailingSidebar }),
-    style: { insetInlineStart: `${evaluate(inset, { [inset.test.name]: sidebarOpen, [inset.consequent.name]: leftInset })}px` }
+    style: { insetInlineStart: sidebarOpen ? `${leftInset}px` : text(inset.alternate) }
   } });
 
-  const workspaceRecord = one(bundle.findModules(['"data-app-shell-main-content-layout"']), 'Native main-content layout module changed');
-  const mainCall = one(nodes(workspaceRecord.ast).filter(node => node.type === 'CallExpression' && prop(node.arguments[1], 'data-app-shell-main-content-layout')),
-    'Native main-content layout renderer changed');
+  const workspaceRecord = one(bundle.findModules(['"data-app-shell-main-pane"']), 'Native main pane module changed');
+  const mainCall = one(nodes(workspaceRecord.ast).filter(node => node.type === 'CallExpression' && prop(node.arguments[1], 'data-app-shell-main-pane')),
+    'Native main pane renderer changed');
   const layout = nativeFunction(workspaceRecord, mainCall.start);
   const mainBinding = one(layout.nodes.filter(node => node.type === 'AssignmentExpression' && node.right === mainCall), 'Native main-content result binding changed');
   const wrapperCall = one(layout.nodes.filter(node => node.type === 'CallExpression' && text(node.arguments[0]) === 'div' &&
@@ -124,7 +130,7 @@ export const loadNativeShell = (options = {}) => {
     node => node?.type === 'CallExpression')).arguments[0]);
   const renderWrapper = ({ hasPageSurface = false, unifiedTabs = true, children = null } = {}) => ({ tag: 'div', props: {
     className: [base, evaluate(before, { [before.left.left.argument.name]: hasPageSurface, [before.left.right.name]: unifiedTabs })].filter(Boolean).join(' '),
-    children: { tag: 'div', props: { 'data-app-shell-main-content-layout': 'default', children } }
+    children: { tag: 'div', props: { 'data-app-shell-main-pane': true, children } }
   } });
   const cssAssets = [...new Set([...bundle.baseStylesheets(), ...bundle.stylesheetAssets(['electron\\:before\\:bg-surface']),
     ...bundle.stylesheetAssets(['rounded-s-xl-base'])])];
@@ -148,15 +154,18 @@ export const loadNativeShell = (options = {}) => {
     'Native frame background and backing hairline ownership changed');
   const fadeOwner = nativeFunction(workspaceRecord, '--app-shell-content-fade-height');
   const fadeCall = one(fadeOwner.nodes.filter(node => node.type === 'CallExpression' && text(node.arguments[0]) === 'div' &&
-    isTrue(prop(node.arguments[1], 'aria-hidden')) && !prop(node.arguments[1], 'children')), 'Native content top fade leaf changed');
-  const fadeClass = prop(fadeCall.arguments[1], 'className');
-  const fadeClassCall = value(assignment(fadeOwner, fadeClass.name, node => node?.type === 'CallExpression'));
-  const fadeClasses = text(fadeClassCall.arguments[0]);
-  const visibleOpacity = one(fadeOwner.nodes.map(text).filter(name => name.startsWith('opacity-(--app-shell-content-fade-opacity,1)')),
-    'Native content top fade opacity changed');
-  const inactiveOpacity = one(fadeOwner.nodes.map(text).filter(name => name.startsWith('opacity-(--app-shell-content-fade-opacity,0)')),
-    'Native inactive content top fade opacity changed');
-  assert.ok(layout.nodes.some(node => node.type === 'CallExpression' && node.arguments[0]?.name === fadeOwner.ast.id.name),
+    isTrue(prop(node.arguments[1], 'data-app-shell-fade')) && isTrue(prop(node.arguments[1], 'aria-hidden')) &&
+    !prop(node.arguments[1], 'children')), 'Native content top fade leaf changed');
+  const fadeClasses = text(prop(fadeCall.arguments[1], 'className'));
+  assert.ok(fadeClasses.split(' ').includes('bg-[image:var(--app-shell-content-fade)]'),
+    'Native top fade must read its own workspace gradient');
+  const fadeParentClasses = one(layout.nodes.map(text).filter(name =>
+    name.includes('[--app-shell-content-fade-height:--spacing(4)]') && name.includes('[--app-shell-content-fade:linear-gradient(')),
+  'Native main layout must configure the top fade gradient on its parent');
+  const fadeInactiveClass = one(layout.nodes.map(text).filter(name => name === '[&_[data-app-shell-fade]]:opacity-0'),
+  'Native main layout must retain its inactive fade opacity');
+  assert.ok(layout.nodes.some(node => node.type === 'CallExpression' && node.arguments[0]?.name === fadeOwner.ast.id.name &&
+    prop(node.arguments[1], 'hidden')),
     'Native main layout no longer consumes the top fade renderer');
   const viewerRecord = one(bundle.findModules(['"data-viewer-content-fade"', '--app-shell-content-fade']), 'Native viewer header fade owner changed');
   const viewerCall = one(nodes(viewerRecord.ast).filter(node => node.type === 'CallExpression' &&
@@ -169,8 +178,8 @@ export const loadNativeShell = (options = {}) => {
     node.right.type === 'ConditionalExpression' && node.right.consequent === viewerCall), 'Native viewer contentFade gate changed');
   assert.ok(prop(viewerHeader.arguments[1], 'children').elements.some(node => node?.name === viewerBinding.left.name),
     'Native viewer header no longer directly owns its fade leaf');
-  const renderMainFade = ({ visible = true, hidden = false, disabled = false } = {}) => ({ tag: 'div', props: {
-    'aria-hidden': true, hidden, className: [fadeClasses, visible ? visibleOpacity : inactiveOpacity, disabled && 'hidden'].filter(Boolean).join(' ')
+  const renderMainFade = ({ hidden = false } = {}) => ({ tag: 'div', props: {
+    'aria-hidden': true, 'data-app-shell-fade': true, hidden, className: fadeClasses
   } });
   const renderViewerFade = () => ({ tag: 'div', props: { 'aria-hidden': true, className: text(prop(viewerCall.arguments[1], 'className')) } });
   return { bundle, css, cssAssets,
@@ -178,7 +187,8 @@ export const loadNativeShell = (options = {}) => {
     backing: { record, owner, call, classes: text(baseClass), render: renderBacking, workspaceCall },
     workspace: { record: workspaceRecord, owner: layout, call: wrapperCall, classes: base,
       wrapperClasses: base, mainClasses, paintedMainClasses, beforeClasses, renderWrapper, mainCall },
-    fades: { main: { record: workspaceRecord, owner: fadeOwner, classes: fadeClasses, render: renderMainFade },
+    fades: { main: { record: workspaceRecord, owner: fadeOwner, classes: fadeClasses,
+      parentClasses: fadeParentClasses, inactiveClass: fadeInactiveClass, render: renderMainFade },
       viewer: { record: viewerRecord, owner: viewerOwner, render: renderViewerFade } } };
 };
 

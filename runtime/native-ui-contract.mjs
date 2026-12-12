@@ -9,7 +9,7 @@ export const NATIVE_UI_SELECTORS = Object.freeze({
   fullViewWorkspace: '[data-app-shell-active-page="true"] [data-app-shell-unified-tab-strip="true"]',
   fullViewToggle: '[data-app-shell-workspace-layout-toggle="right-panel"]',
   main: '[data-app-shell-main-surface]',
-  mainContent: '[data-app-shell-main-content-layout]',
+  mainContent: '[data-app-shell-main-pane], [data-app-shell-main-content-layout]',
   sidebar: 'aside[data-app-shell-left-panel-appearance], aside.app-shell-left-panel',
   floatingSidebar: 'aside[data-testid="app-shell-floating-left-panel"], [data-testid="app-shell-floating-left-panel"] > aside',
   navigation: '.sidebar-navigation',

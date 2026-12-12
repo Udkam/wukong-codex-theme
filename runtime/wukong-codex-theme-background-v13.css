@@ -113,6 +113,7 @@
   main.bg-surface,
   webview.bg-surface,
   [data-app-shell-main-surface],
+  [data-app-shell-main-pane],
   [data-app-shell-main-content-layout],
   .forge-composer-context,
   [data-composer-utility-bar-scroll-area]
@@ -133,7 +134,7 @@
  * or a gradient direction utility; surface-only leaves also carry solid fill.
  * Keep the owner boundary and exclude controls, previews and nonempty shells. */
 :root.forge-ink-mountain :is(
-  #root [data-app-shell-main-content-layout],
+  #root :is([data-app-shell-main-pane], [data-app-shell-main-content-layout]),
   #root .thread-scroll-container,
   [data-thread-scroll-footer="true"],
   [data-codex-composer-root]
@@ -144,8 +145,8 @@
 ) {
   background: transparent !important;
 }
-/* Dots portal an empty, hidden paint leaf to the main content layout. The
- * anchor is its stable owner; CSS-module names change between header variants.
+/* Dots portal an empty, hidden paint leaf to the main pane. The
+ * position anchor identifies this paint across header variants.
  * :empty excludes the profile and call controls sharing this anchor, including
  * the profile's temporarily aria-hidden state. Keep native geometry intact. */
 :root.forge-ink-mountain #root .pointer-events-none[aria-hidden="true"][style*="position-anchor:"][style*="--orbit-messaging-header-"]:empty {
@@ -157,10 +158,17 @@
 :root.forge-ink-mountain[data-forge-background-ready="true"] [data-thread-scroll-footer="true"] > [aria-hidden="true"].pointer-events-none {
   background: transparent !important;
 }
-/* The ordinary thread footer paints a feather and a solid strip on its
- * outer shell. Leave native anchoring, opacity and composer paint intact. */
-:root.forge-ink-mountain[data-forge-background-ready="true"] .pointer-events-none:is([class^="footer-"], [class*=" footer-"]):has(> [data-thread-scroll-footer="true"] > [data-thread-composer-backdrop] [data-composer-body])::before,
-:root.forge-ink-mountain[data-forge-background-ready="true"] .pointer-events-none:is([class^="footer-"], [class*=" footer-"]):has(> [data-thread-scroll-footer="true"] > [data-thread-composer-backdrop] [data-composer-body])::after {
+/* The ordinary thread footer paints a feather and a solid strip on its outer
+ * shell. The semantic footer carries the backdrop directly or in its native
+ * composer column. Leave anchoring, opacity and composer paint intact. */
+:root.forge-ink-mountain[data-forge-background-ready="true"] .pointer-events-none:is([class^="footer-"], [class*=" footer-"]):has(
+  > [data-thread-scroll-footer="true"] > [data-thread-composer-backdrop] [data-composer-body],
+  > [data-thread-scroll-footer="true"] > .thread-composer-column > [data-thread-composer-backdrop] [data-composer-body]
+)::before,
+:root.forge-ink-mountain[data-forge-background-ready="true"] .pointer-events-none:is([class^="footer-"], [class*=" footer-"]):has(
+  > [data-thread-scroll-footer="true"] > [data-thread-composer-backdrop] [data-composer-body],
+  > [data-thread-scroll-footer="true"] > .thread-composer-column > [data-thread-composer-backdrop] [data-composer-body]
+)::after {
   background: transparent !important;
 }
 /* The voice focus stage gives the outer footer shell its own solid fill. */
@@ -737,13 +745,14 @@
 }
 
 :root.forge-ink-mountain[data-forge-background-ready="true"] [data-app-shell-page-surface] [data-app-shell-workspace="true"] > [data-app-shell-surface-backing="true"][aria-hidden="true"],
-:root.forge-ink-mountain[data-forge-background-ready="true"] [class~="electron:before:bg-surface"]:has(> [data-app-shell-main-content-layout])::before {
+:root.forge-ink-mountain[data-forge-background-ready="true"] [class~="electron:before:bg-surface"]:has(> :is([data-app-shell-main-pane], [data-app-shell-main-content-layout]))::before {
   background-color: transparent !important;
 }
 
 /* Current content/header fades read the opaque native surface even after the
  * workspace backing is transparent. Clear only their empty decorative leaves. */
 :root.forge-ink-mountain[data-forge-background-ready="true"] [data-app-shell-main-surface] [aria-hidden="true"].pointer-events-none:empty[class*="bg-[image:var(--app-shell-content-fade,"],
+:root.forge-ink-mountain[data-forge-background-ready="true"] [data-app-shell-main-surface] [data-app-shell-fade][aria-hidden="true"].pointer-events-none:empty,
 :root.forge-ink-mountain[data-forge-background-ready="true"] header[data-viewer-content-fade] > [aria-hidden="true"].pointer-events-none:empty[class*="bg-[image:var(--app-shell-content-fade,"] {
   background-image: none !important;
 }
@@ -879,7 +888,7 @@
 
 :root.forge-ink-mountain[data-forge-background-ready="true"] .forge-workspace,
 :root.forge-ink-mountain[data-forge-background-ready="true"] .forge-workspace.main-surface,
-:root.forge-ink-mountain[data-forge-background-ready="true"] .forge-workspace [data-app-shell-main-content-layout],
+:root.forge-ink-mountain[data-forge-background-ready="true"] .forge-workspace :is([data-app-shell-main-pane], [data-app-shell-main-content-layout]),
 :root.forge-ink-mountain[data-forge-background-ready="true"] .forge-workspace [data-vscode-context*="supportsNewChatMenu"],
 :root.forge-ink-mountain[data-forge-background-ready="true"] .forge-workspace [data-thread-find-target="conversation"] {
   background-color: transparent !important;

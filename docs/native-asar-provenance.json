@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
   "packageName": "OpenAI.Codex",
-  "packageVersion": "26.1123.13983.0",
-  "packageDirectoryName": "OpenAI.Codex_26.1123.13983.0_x64__2p2nqsd0c76g0",
+  "packageVersion": "26.1209.2770.0",
+  "packageDirectoryName": "OpenAI.Codex_26.1209.2770.0_x64__2p2nqsd0c76g0",
   "asarRelativePath": "app/resources/webview.asar",
-  "sizeBytes": 374771629,
-  "sha256": "5609FFC31BE92C3FEA3193BEC625386595BDB74B84C48916C096D6EBE191C578",
+  "sizeBytes": 436603543,
+  "sha256": "6DBC1C26CDF43AB72D04519807F1935386AB509BDDED4FA2F56B72831CCD03EE",
   "shellArchive": {
     "asarRelativePath": "app/resources/app.asar",
-    "sizeBytes": 25459599,
-    "sha256": "3242972EDAA620CCB7D50A7BD5CC6C62815D0334ADE4303808911E483AE8AED9",
-    "internalPackageVersion": "26.1123.101703"
+    "sizeBytes": 27381833,
+    "sha256": "69C846B9720DB5BACFEC65E7A2E85171AC2B972BFEC9977C1FC5CCF693EC69F6",
+    "internalPackageVersion": "26.1209.22210"
   },
-  "capturedAt": "2026-12-04",
-  "captureMode": "read-only installed renderer archive audit; shell identity is recorded separately after the native webview archive split"
+  "capturedAt": "2026-12-12",
+  "captureMode": "read-only audit of the installed renderer archive and separate Electron shell"
 }

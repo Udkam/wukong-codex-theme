@@ -11,40 +11,29 @@ import { loadQuotaNative, quotaNativeSkip, quotaHtml, key, text, prop, nodes } f
 
 const theme = fs.readFileSync(new URL('../runtime/wukong-codex-theme-background-v13.css', import.meta.url), 'utf8');
 const element = (tag, props) => ({ tag, props });
-const artifacts = fileURLToPath(new URL('../work/composer-corners-20261204/native-variants/', import.meta.url));
+const artifacts = fileURLToPath(new URL('../work/codex-update-20261212/native-variants/', import.meta.url));
 const descendants = tree => !tree || typeof tree !== 'object' ? [] : Array.isArray(tree) ? tree.flatMap(descendants) : [tree, ...descendants(tree.props?.children)];
-const variants = ['default', 'opaque', 'secondary', 'inline', 'document'];
+const variants = ['default', 'opaque', 'secondary', 'inline'];
 const cases = variants.flatMap(variant => ['default', 'home'].flatMap(utility => [false, true].map(drag => ({
   variant, utility, drag, id: `${variant}-${utility}${drag ? '-drag' : ''}`, painted: !drag && ['default','opaque','secondary'].includes(variant)
 }))));
 
 const sourceContract = native => {
-  const { bundle, composerClasses, composerRoot } = native;
-  const asset = bundle.stylesheetAssets([`.${composerClasses.DocumentActions}`, `.${composerClasses.DocumentComposer}`])[0];
-  assert.ok(asset, 'Native document composer stylesheet changed');
+  const { bundle, composerClasses } = native;
+  const asset = bundle.stylesheetAssets([`.${composerClasses.ComposerLayoutRoot}`, 'data-composer-drag-active'])[0];
+  assert.ok(asset, 'Native composer stylesheet changed');
   const rules = [];
   postcss.parse(bundle.read(asset)).walkRules(rule => rules.push(rule));
   const declaration = (selector, name, value) => rules.some(rule => rule.selector === selector &&
     rule.nodes.some(node => node.type === 'decl' && node.prop === name && node.value === value));
-  const document = `.${composerClasses.ComposerLayoutRoot}.${composerClasses.DocumentComposer}`;
-  assert.ok(declaration(document, '--composer-layout-surface-background', 'transparent'));
-  assert.ok(declaration(document, '--composer-layout-surface-shadow', 'none'));
-  assert.ok(declaration(document, 'inline-size', 'max-content'));
-  assert.ok(declaration(`${document}:focus-within`, '--composer-layout-surface-background', 'var(--color-surface-secondary)'));
-  const toolbar = `.${composerClasses.DocumentActions}`;
-  for (const [name, value] of [['width','max-content'],['position','absolute'],['background-color','var(--color-surface-elevated-secondary)']]) {
-    assert.ok(declaration(toolbar, name, value), `Native document toolbar ${name} changed`);
-  }
+  const inline = `.${composerClasses.ComposerLayoutRoot}[data-composer-surface-variant=inline]`;
+  assert.ok(declaration(inline, '--composer-layout-surface-background', 'transparent'));
   assert.ok(rules.some(rule => rule.selector === `.${composerClasses.ComposerLayoutRoot}[data-composer-drag-active]` &&
     rule.nodes.some(node => node.prop === '--composer-layout-surface-background' && node.value.includes('50%, transparent'))),
   'Native drag feedback must retain its independent translucent material');
-  const registry = nodes(composerRoot.record.ast).find(node => node.type === 'ObjectExpression' && prop(node, 'AdaptiveFooter'));
-  const adaptive = prop(registry, 'AdaptiveFooter');
-  assert.ok(nodes(adaptive).some(node => node.type === 'MemberExpression' && key(node.property) === 'DocumentActions'),
-    'Native AdaptiveFooter must still render the independent document toolbar');
 };
 
-test('native document and drag surfaces retain explicit independent paint contracts', { skip: quotaNativeSkip }, () => {
+test('native inline and drag surfaces retain explicit independent paint contracts', { skip: quotaNativeSkip }, () => {
   sourceContract(loadQuotaNative());
 });
 
@@ -94,7 +83,7 @@ const renderCase = (native, item, { section = true } = {}) => {
   try {
     const home = item.utility === 'home', layout = item.layout || (home ? 'single-line' : 'multiline');
     const rootOptions = { className: 'fixture-composer', layout: home ? 'multiline' : layout, utilityBarVariant: item.utility,
-      surfaceVariant: item.variant, isDragActive: item.drag, density: item.variant === 'document' ? 'compact' : 'default' };
+      surfaceVariant: item.variant, isDragActive: item.drag };
     const renderRoot = home ? actualHome(native) : native.renderComposerRoot;
     if (home) rootOptions.actionBar = null;
     native.harness.contexts.set(context, rootContext(native, renderRoot, rootOptions));
@@ -117,14 +106,13 @@ const renderCase = (native, item, { section = true } = {}) => {
       assert.equal(transport.tag, 'div'); assert.equal(transport.props.className, 'relative'); transport.props.id = item.id + '-transport';
       assert.ok(!Object.hasOwn(transport.props, 'data-composer-surface-variant'), 'Hosted transport stays an unpainted relative wrapper');
     }
-    for (const node of descendants(tree)) if (node.props?.className?.split(/\s+/).includes(native.composerClasses.DocumentActions)) node.props.id = `${item.id}-toolbar`;
     return section ? `<section data-fixture="${item.id}">${quotaHtml(tree)}</section>` : quotaHtml(tree);
   } finally {
     if (hadContext) native.harness.contexts.set(context, previous); else native.harness.contexts.delete(context);
   }
 };
 
-test('only native painted composer variants receive glass while document, inline and drag keep their own feedback', {
+test('only native painted composer variants receive glass while inline and drag keep their own feedback', {
   skip: quotaNativeSkip
 }, async () => {
   const native = loadQuotaNative(); sourceContract(native);
@@ -160,16 +148,11 @@ test('only native painted composer variants receive glass while document, inline
         Object.assign(document.documentElement.dataset,{theme:mode,forgeNativeTheme:mode});
       },mode);
       const baseline = await capture();
-      for (const item of cases.filter(item => item.variant === 'document' && !item.drag)) {
-        assert.equal(baseline[owner(item)].paint[0],'rgba(0, 0, 0, 0)','Unfocused document surface stays native transparent');
-        assert.equal(baseline[owner(item)].paint[2],'none');
-        assert.notEqual(baseline[`${item.id}-toolbar`].paint[0],'rgba(0, 0, 0, 0)','Its max-content toolbar remains the independent painted owner');
-      }
+      assert.equal(baseline['inline-default'].paint[0], 'rgba(0, 0, 0, 0)', 'Inline surface stays native transparent');
+      assert.equal(baseline['inline-default'].paint[2], 'none');
       await style.evaluate((e, css) => e.textContent=css,legacyTheme());
       await page.evaluate(() => document.documentElement.classList.add('forge-ink-mountain'));
       const previous = await capture();
-      assert.notEqual(previous['document-default'].paint[0],baseline['document-default'].paint[0],'Old CSS must reproduce document overpaint');
-      assert.match(previous['document-default'].paint[2],/blur\(/);
       assert.notDeepEqual(previous['default-default-drag'].paint,baseline['default-default-drag'].paint,'Old CSS must overwrite native drag feedback');
       assert.deepEqual(previous['inline-home-body'].paint,baseline['inline-home-body'].paint,'The retired home marker no longer lets the obsolete selector reach its inline Body');
       await style.evaluate((e, css) => e.textContent=css,theme);
@@ -185,17 +168,9 @@ test('only native painted composer variants receive glass while document, inline
       }
       await page.evaluate(() => document.documentElement.classList.remove('forge-ink-mountain'));
       assert.deepEqual(await capture(),baseline,'Removing the theme restores every native surface');
-      for (const item of cases.filter(item => item.variant === 'document')) {
-        await page.locator(`#${item.id}-editor`).evaluate(e => e.focus({preventScroll:true}));
-        const focusedNative = await capture();
-        assert.notEqual(focusedNative[owner(item)].paint[0],'rgba(0, 0, 0, 0)','Native document focus adds its own secondary fill');
-        await page.evaluate(() => document.documentElement.classList.add('forge-ink-mountain'));
-        compare(focusedNative,await capture(),`${mode}/${item.id}/focus`);
-        await page.evaluate(() => { document.documentElement.classList.remove('forge-ink-mountain'); document.activeElement?.blur(); });
-      }
     }
-    await page.locator('#document-default-editor').fill('Document editing still works');
-    assert.equal(await page.locator('#document-default-editor').inputValue(),'Document editing still works');
+    await page.locator('#inline-default-editor').fill('Inline editing still works');
+    assert.equal(await page.locator('#inline-default-editor').inputValue(),'Inline editing still works');
   } finally { await browser.close(); }
 });
 

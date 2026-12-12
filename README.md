@@ -6,13 +6,13 @@
 
 ## 效果预览
 
-v0.18.18 的修正适配 Windows Codex 26.1123.13983.0：新对话高光只绘制在原生圆角底板，正文避让也跟随实际底板；普通对话、项目条、Goal 和排队消息保留各自绘制归属。首页字标、壁纸、字体、输入框材质和原生尺寸沿用现有设置。**已发布为 v0.18.18。** [版本状态](docs/CURRENT_GOAL.md) · [组件预览](docs/previews/README.md)
+**v0.18.19** 适配 Windows Store Codex **26.1209.2770.0**，修复更新后主题整体消失、普通对话底部出现黑条的问题，并保留输入框圆角。详细变更见 [发行说明](docs/RELEASE_0.18.19.md)。
 
 | 深色 | 浅色 |
 | :---: | :---: |
-| ![深色新版首页输入框组件夹具](docs/previews/dark-native-composer-corners-fixture-20261204.png) | ![浅色新版首页输入框组件夹具](docs/previews/light-native-composer-corners-fixture-20261204.png) |
+| ![深色普通对话底部修正](docs/previews/dark-thread-footer-column-after-fixture-20261212.png) | ![浅色普通对话底部修正](docs/previews/light-thread-footer-column-after-fixture-20261212.png) |
 
-预览由当前安装包的真实输入组件、原生 CSS 和示例内容生成，属于组件夹具，并非实际聊天截图。实机读取和用户确认范围见 [验证记录](docs/VALIDATION.md)。
+上图使用新版原生组件、CSS 与示例内容。修正前后的深浅色对照及本机检查分别见 [组件预览](docs/previews/README.md) 和 [验证记录](docs/VALIDATION.md)。
 
 ## 开始使用
 
@@ -28,4 +28,4 @@ v0.18.18 的修正适配 Windows Codex 26.1123.13983.0：新对话高光只绘�
 
 ---
 
-[开发文档](docs/DEVELOPMENT.md) · [当前发行说明](docs/RELEASE_0.18.18.md) · [验证记录](docs/VALIDATION.md) · [问题反馈](https://github.com/Udkam/wukong-codex-theme/issues)
+[开发文档](docs/DEVELOPMENT.md) · [当前发行说明](docs/RELEASE_0.18.19.md) · [验证记录](docs/VALIDATION.md) · [问题反馈](https://github.com/Udkam/wukong-codex-theme/issues)

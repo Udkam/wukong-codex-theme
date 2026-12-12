@@ -14,7 +14,7 @@ const theme = fs.readFileSync(new URL('../runtime/wukong-codex-theme-background-
 const provenance = JSON.parse(fs.readFileSync(new URL('../docs/native-asar-provenance.json', import.meta.url), 'utf8'));
 const archive = process.env.CODEX_LOCAL_ASAR || path.join(process.env.ProgramFiles || '', 'WindowsApps', provenance.packageDirectoryName, provenance.asarRelativePath);
 const skip = !fs.existsSync(archive) && 'Requires the installed native ASAR; CODEX_LOCAL_ASAR selects an updated client';
-const artifacts = fileURLToPath(new URL('../work/composer-corners-20261204/transcript-tests/', import.meta.url));
+const artifacts = fileURLToPath(new URL('../work/codex-update-20261212/transcript-tests/', import.meta.url));
 const attribute = value => value.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
 const marker = 'data-forge-transcript-occlusion';
 const maskProperty = '--forge-transcript-mask';
@@ -36,7 +36,10 @@ const loadNative = () => {
   const children = prop(viewport.arguments[1], 'children');
   assert.equal(children?.type, 'ArrayExpression', 'The native scroller retains transcript and footer slots');
   const wrapper = children.elements[0];
-  assert.equal(text(wrapper?.arguments?.[0]), 'div', 'The first scroll child remains the transcript wrapper');
+  const wrapperComponent = wrapper?.arguments?.[0]?.name;
+  const layoutAlias = ownNodes(render.ast).find(node => node.type === 'VariableDeclarator' && node.id.name === wrapperComponent)?.init;
+  assert.ok(layoutAlias?.operator === '??' && text(layoutAlias.right) === 'div' &&
+    key(layoutAlias.left.expression?.property) === 'Layout', 'The first scroll child remains the native Layout wrapper');
   const transcript = prop(wrapper.arguments[1], 'children')?.elements?.[0];
   assert.ok(prop(transcript?.arguments?.[1], 'data-thread-user-message-navigation-content'),
     'The actual message-content marker must be a direct child of the masked wrapper');
@@ -62,16 +65,14 @@ const loadNative = () => {
     'The current composer Root/Body presentation remains unique');
   const composerRoot = nativeFunction(primitives, '"data-composer-surface-variant"');
   const composerBody = nativeFunction(primitives, '"data-composer-body"');
-  const surfaceBinding = renderer => one(renderer.nodes.filter(node => node.type === 'VariableDeclarator' &&
-    node.init?.type === 'LogicalExpression' && node.init.operator === '&&' &&
-    key(node.init.right?.property) === 'ComposerSurface'), 'A renderer has one conditional native paint class').init;
-  const rootSurface = surfaceBinding(composerRoot), bodySurface = surfaceBinding(composerBody);
-  assert.equal(rootSurface.left.type, 'Identifier');
-  const nonHome = one(composerRoot.nodes.filter(node => node.type === 'VariableDeclarator' &&
-    node.id.name === rootSurface.left.name), 'The Root paint condition has one local binding').init;
-  assert.equal(nonHome?.operator, '!', 'Only non-home Root owns its paint');
+  const rootSurface = one(composerRoot.nodes.filter(node => node.type === 'ConditionalExpression' &&
+    key(node.consequent?.property) === 'HomeComposer' && key(node.alternate?.property) === 'ComposerSurface'),
+  'Native Root selects the layout class for home and the paint class for all other placements');
+  const bodySurface = one(composerBody.nodes.filter(node => node.type === 'LogicalExpression' &&
+    node.operator === '&&' && key(node.right?.property) === 'ComposerSurface'),
+  'Native Body has one conditional native paint class');
   const homeCondition = one(composerRoot.nodes.filter(node => node.type === 'VariableDeclarator' &&
-    node.id.name === nonHome.argument?.name), 'The home layout condition has one source binding').init;
+    node.id.name === rootSurface.test?.name), 'The home layout condition has one source binding').init;
   assert.ok(homeCondition?.type === 'BinaryExpression' && homeCondition.operator === '===' &&
     [homeCondition.left, homeCondition.right].some(node => text(node) === 'home'),
   'Root paint remains conditional on the actual home utility layout');
@@ -81,12 +82,11 @@ const loadNative = () => {
   const cssImport = bundle.imports(primitives)[bodySurface.right.object?.object?.name];
   assert.ok(cssImport, 'The actual native paint class stays bound to its CSS map import');
   const cssRecord = bundle.module(cssImport.id), cssMap = nativeObject(cssRecord, bundle.exports(cssRecord).A);
-  assert.equal(key(rootSurface.right.property), 'ComposerSurface');
-  assert.equal(rootSurface.right.object.object.name, bodySurface.right.object.object.name, 'Root and Body share one actual paint CSS import');
-  assert.equal(key(rootSurface.right.object.property), key(bodySurface.right.object.property), 'Root and Body share one actual paint class map export');
+  assert.equal(rootSurface.alternate.object.object.name, bodySurface.right.object.object.name, 'Root and Body share one actual paint CSS import');
+  assert.equal(key(rootSurface.alternate.object.property), key(bodySurface.right.object.property), 'Root and Body share one actual paint class map export');
   Object.assign(classes, { composerRoot: cssMap.ComposerLayoutRoot, composerBody: cssMap.ComposerLayoutBody,
     composerSurface: cssMap.ComposerSurface, homeComposer: cssMap.HomeComposer,
-    defaultSurface: cssMap.DefaultSurface, homeSurface: cssMap.HomeDefaultSurface,
+    standardComposer: cssMap.StandardComposer, defaultSurface: cssMap.DefaultSurface, homeSurface: cssMap.HomeDefaultSurface,
     attachments: cssMap.ComposerLayoutAttachments, singleRadius: cssMap.SingleRadiusSurface });
   for (const value of Object.values(classes)) assert.ok(value, 'All fixture classes must come from current native source');
   const composerCss = bundle.stylesheetAssets('.' + classes.composerSurface)[0];
@@ -155,8 +155,8 @@ const fixture = (native, { compact = false, rows = 65, mode = 'dark', home = fal
   const body = `<div ${home ? 'id="composer"' : 'id="thread-body"'} data-composer-body ${home ? 'data-composer-layout="' + bodyLayout + '"' : ''} class="${c.composerBody}${home ? ' ' + c.composerSurface + ' ' + c.homeSurface : ''}">${controls}</div>`;
   const nestedComposer = nested ? `<div id="nested-composer" class="${c.composerRoot} ${c.composerSurface} ${c.singleRadius}" data-composer-surface-variant="secondary" data-composer-radius-variant="single-line" data-composer-layout="single-line"><div id="nested-body" data-composer-body class="${c.composerBody}">Nested composer surface</div></div>` : '';
   const contents = nestedComposer + (transport ? `<div id="composer-transport" class="relative">${body}</div>` : body);
-  const composer = `<div id="${home ? 'home-root' : 'composer'}" class="${c.composerRoot} ${home ? c.homeComposer : c.composerSurface + ' ' + c.defaultSurface}" data-composer-surface-variant="default" data-composer-radius-variant="default" data-composer-layout="multiline">${contents}</div>`;
-  const footer = `<div id="footer-shell" class="${c.footer} pointer-events-none absolute inset-x-0 bottom-0 z-20"><div id="footer" data-thread-scroll-footer="true" class="relative w-full shrink-0 after:block after:h-(--thread-composer-bottom-inset)"><div data-pip-obstacle="thread-footer" data-thread-composer-backdrop="true" class="relative z-10 flex flex-col *:pointer-events-auto">${composer}</div></div></div>`;
+  const composer = `<div id="${home ? 'home-root' : 'composer'}" class="${c.composerRoot} ${c.standardComposer} ${home ? c.homeComposer : c.composerSurface + ' ' + c.defaultSurface}" data-composer-surface-variant="default" data-composer-radius-variant="default" data-composer-layout="multiline">${contents}</div>`;
+  const footer = `<div id="footer-shell" class="${c.footer} pointer-events-none absolute inset-x-0 bottom-0 z-20"><div id="footer" data-thread-scroll-footer="true" class="relative w-full shrink-0 after:block after:h-(--thread-composer-bottom-inset)"><div class="thread-composer-column"><div data-pip-obstacle="thread-footer" data-thread-composer-backdrop="true" class="relative z-10 flex flex-col *:pointer-events-auto">${composer}</div></div></div></div>`;
   const scroller = `<div id="scroller" data-mcp-app-scroll-host="true" class="${c.scroller} thread-scroll-container overflow-x-hidden overflow-y-auto flex flex-col ${compact ? 'min-h-0 flex-1' : 'h-full'}" style="--thread-scroll-padding-bottom:154px">${transcript}${compact ? '' : footer}</div>`;
   return `<html class="forge-ink-mountain electron-${mode}" data-theme="${mode}" data-forge-native-theme="${mode}" data-forge-background-ready="true" data-codex-window-type="electron"><head><style>${native.css}</style><style>${theme}</style><style>
     body{margin:0;font-family:Arial,sans-serif}#fixture-wallpaper{position:fixed;inset:0;pointer-events:none;background:repeating-linear-gradient(117deg,#173345 0 23px,#496979 23px 49px)}
@@ -237,7 +237,7 @@ const compositedReference = async (page, captureReference) => {
 };
 // Raster checks use the interior of the real CSS roundrect, excluding only
 // two antialiasing pixels. The bounding-box corners intentionally retain text.
-const roundrectDifference = (leftBuffer, rightBuffer, { radius = 24, inside = true } = {}) => {
+const roundrectDifference = (leftBuffer, rightBuffer, { radius = 24 } = {}) => {
   const left = pixels(leftBuffer), right = pixels(rightBuffer);
   assert.equal(left.width, right.width); assert.equal(left.height, right.height);
   const contains = (x, y, inset) => {
@@ -250,7 +250,7 @@ const roundrectDifference = (leftBuffer, rightBuffer, { radius = 24, inside = tr
   };
   let changed = 0;
   for (let y = 0; y < left.height; y++) for (let x = 0; x < left.width; x++) {
-    if (inside ? !contains(x + .5, y + .5, 2) : contains(x + .5, y + .5, -2)) continue;
+    if (!contains(x + .5, y + .5, 2)) continue;
     const offset = (y * left.width + x) * 4;
     if ([0, 1, 2].some(channel => Math.abs(left.data[offset + channel] - right.data[offset + channel]) > 1)) changed++;
   }
@@ -406,13 +406,15 @@ test('transcript occlusion separates wallpaper and controls from scrolling messa
         await page.locator('#scroller').evaluate(element => { element.scrollTop = 420; });
         await settle(page);
         const before = await geometry(page), unmasked = await capture(page), wallpaper = await wallpaperOnly(page);
-        assert.ok(roundrectDifference(unmasked, wallpaper) > 500, 'The unmasked negative control visibly reproduces message paint through the input');
+        const contour = await nativeSurfacePoints(page);
+        assert.ok(contour.interior.length > 500 && contour.exterior.length > 0, 'Native thread composer has interior paint and visible curved corners');
+        assert.ok(differenceAt(unmasked, wallpaper, contour.interior) > 500, 'The unmasked negative control visibly reproduces message paint through the input');
         await install(page);
         assertMask(await state(page));
         assert.deepEqual(await geometry(page), before, 'Masking changes no footer material, font, layout, scroll range or input state');
         const masked = await capture(page), identityMask = await compositedReference(page, () => capture(page));
-        assert.ok(roundrectDifference(masked, wallpaper) <= 2, 'The rounded input interior shows its original material over wallpaper without transcript paint');
-        assert.ok(roundrectDifference(masked, identityMask, { inside: false }) <= 2, 'The roundrect corners retain the original message paint outside the input shape');
+        assert.ok(differenceAt(masked, wallpaper, contour.interior) <= 2, 'The rounded input interior shows its original material over wallpaper without transcript paint');
+        assert.ok(differenceAt(masked, identityMask, contour.exterior) <= 2, 'The native corners retain the original message paint outside the input shape');
         const sideAfter = await screenshotSide(page), sideReference = await compositedReference(page, () => screenshotSide(page));
         assert.equal(difference(sideAfter, sideReference), 0, 'Text beside the input stays fully visible instead of being cut off across the viewport');
         const hits = await page.evaluate(() => {

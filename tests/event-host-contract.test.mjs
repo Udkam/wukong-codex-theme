@@ -12,7 +12,7 @@ import {
   deriveOfficialPaths,
   disablePipeCandidates,
   findLiveDevToolsPort,
-  findReusableDevToolsPort,
+  findReusableDevToolsChannel,
   legacyControlPipeName,
   legacyRepositoryStateRoot,
   parseHostArgs,
@@ -20,7 +20,7 @@ import {
   resolveHostPaths,
   runEventWatcher,
   waitForControlPipeRelease,
-  waitForDevToolsPort
+  waitForDevToolsChannel
 } from '../runtime/host.mjs';
 import {
   ACTIVE_PROBE_EXPRESSION,
@@ -29,6 +29,12 @@ import {
 } from '../runtime/injection-plan-v13.mjs';
 
 const read = file => fs.readFileSync(file, 'utf8');
+
+function makeFixtureDirectory(t, prefix) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), prefix + '-'));
+  t.after(() => fs.rmSync(directory, { recursive: true }));
+  return directory;
+}
 
 const activeState = {
   stylePresent: true,
@@ -92,8 +98,9 @@ test('formal lifecycle bridge is Node-hosted and uses a compiled native AppX hel
   assert.match(bridge, /spawn\(target, args/);
   assert.match(bridge, /spawnSync\(tasklist/);
   assert.match(bridge, /hasReusableCodexChannel/);
-  assert.match(bridge, /AbortSignal\.timeout\(5_000\)/);
-  assert.match(bridge, /initialRoute[\s\S]*?avatar-overlay/);
+  assert.match(bridge, /await import\(pathToFileURL\(host\)\.href\)/);
+  assert.match(bridge, /resolveHostPaths\(\{[^\n]*appxAumid: activationAumid/);
+  assert.match(bridge, /findReusableDevToolsChannel\(\{ profilePaths \}\)/);
   assert.match(bridge, /showBlockedLaunch/);
   assert.match(bridge, /runtime', 'host\.mjs/);
   assert.match(bridge, /const activator = \$nativeActivatorLiteral/);
@@ -237,11 +244,10 @@ test('signal-disable tries deduplicated new and legacy repository/retained lifec
   assert.match(host, /for \(const candidate of candidates\)[\s\S]*?sendControl\(candidate, \{ type: 'disable' \}\)/);
 });
 
-test('startup follows the managed DevTools channel after the short-lived Store relay exits', async () => {
-  const profilePath = path.join(os.tmpdir(), `wukong-event-host-relay-${process.pid}-${Date.now()}`);
-  fs.mkdirSync(profilePath, { recursive: false });
+test('startup follows the managed DevTools channel after the short-lived Store relay exits', async t => {
+  const profilePath = makeFixtureDirectory(t, 'wukong-event-host-relay');
   const relayExit = Promise.resolve({ code: 0, signal: null });
-  setTimeout(() => {
+  const portWrite = setTimeout(() => {
     fs.writeFileSync(
       path.join(profilePath, 'DevToolsActivePort'),
       '17776\n/devtools/browser/relay-handoff\n',
@@ -249,20 +255,47 @@ test('startup follows the managed DevTools channel after the short-lived Store r
     );
   }, 20);
 
-  const port = await waitForDevToolsPort({
-    profilePath,
-    rootExit: relayExit,
-    timeoutMs: 1_000
-  });
-
-  assert.equal(port, 17776);
+  try {
+    const channel = await waitForDevToolsChannel({
+      profilePaths: [profilePath],
+      rootExit: relayExit,
+      timeoutMs: 1_000
+    });
+    assert.deepEqual(channel, { port: 17776, profilePath });
+  } finally {
+    clearTimeout(portWrite);
+  }
 });
 
-test('startup channel wait stops immediately when the lifecycle is terminated', async () => {
-  const profilePath = path.join(os.tmpdir(), `wukong-event-host-cancel-${process.pid}-${Date.now()}`);
-  fs.mkdirSync(profilePath, { recursive: false });
+test('AppX startup discovers a newly written redirected channel with a stale roaming port present', async t => {
+  const root = makeFixtureDirectory(t, 'wukong-event-host-appx');
+  const local = path.join(root, 'Local');
+  const roaming = path.join(root, 'Roaming');
+  const packageFamily = 'OpenAI.Codex_2p2nqsd0c76g0';
+  const { profilePaths } = resolveHostPaths({
+    root, repository: true, appxAumid: `${packageFamily}!App`,
+    env: { LOCALAPPDATA: local, APPDATA: roaming }
+  });
+  const [redirected, legacy] = profilePaths;
+  assert.equal(redirected, path.join(local, 'Packages', packageFamily, 'LocalCache', 'Roaming', 'Codex', 'web', 'Codex'));
+  assert.equal(legacy, path.join(roaming, 'Codex', 'web', 'Codex'));
+  fs.mkdirSync(legacy, { recursive: true });
+  const legacyPort = path.join(legacy, 'DevToolsActivePort');
+  fs.writeFileSync(legacyPort, '17775\n/devtools/browser/previous\n', 'utf8');
+  const staleAt = new Date(Date.now() - 10_000);
+  fs.utimesSync(legacyPort, staleAt, staleAt);
+
+  const waiting = waitForDevToolsChannel({ profilePaths, notBefore: Date.now(), timeoutMs: 2_000 });
+  assert.equal(fs.existsSync(redirected), false, 'The theme host leaves creation of the profile to Codex');
+  fs.mkdirSync(redirected, { recursive: true });
+  fs.writeFileSync(path.join(redirected, 'DevToolsActivePort'), '17776\n/devtools/browser/current\n', 'utf8');
+  assert.deepEqual(await waiting, { port: 17776, profilePath: redirected });
+});
+
+test('startup channel wait stops immediately when the lifecycle is terminated', async t => {
+  const profilePath = makeFixtureDirectory(t, 'wukong-event-host-cancel');
   const signals = createHostSignals();
-  const waiting = waitForDevToolsPort({ profilePath, timeoutMs: 30_000, signals });
+  const waiting = waitForDevToolsChannel({ profilePaths: [profilePath], timeoutMs: 30_000, signals });
   signals.requestTerminate();
   assert.equal(await waiting, null);
 });
@@ -343,30 +376,31 @@ test('host refresh signal requests reconciliation without changing stop state', 
   assert.equal(signals.relinquishRequested, false);
 });
 
-test('an orphaned event host can safely reattach to the live Codex profile channel', async () => {
-  const profilePath = path.join(os.tmpdir(), `wukong-event-host-reattach-${process.pid}-${Date.now()}`);
-  fs.mkdirSync(profilePath, { recursive: false });
+test('an orphaned event host can safely reattach to the live Codex profile channel', async t => {
+  const profilePath = makeFixtureDirectory(t, 'wukong-event-host-reattach');
+  const inactiveProfile = makeFixtureDirectory(t, 'wukong-event-host-inactive');
+  fs.writeFileSync(path.join(inactiveProfile, 'DevToolsActivePort'), '17777\n/devtools/browser/no-codex\n', 'utf8');
   fs.writeFileSync(
     path.join(profilePath, 'DevToolsActivePort'),
     '17775\n/devtools/browser/live-codex\n',
     { encoding: 'utf8', flag: 'wx' }
   );
 
-  const reusable = await findReusableDevToolsPort({
-    profilePath,
+  const reusable = await findReusableDevToolsChannel({
+    profilePaths: [inactiveProfile, profilePath],
     dependencies: {
-      getBrowserVersion: async () => ({
+      getBrowserVersion: async port => ({
         Browser: 'Chrome/test',
-        webSocketDebuggerUrl: 'ws://127.0.0.1:17775/devtools/browser/live-codex'
+        webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/browser/live-codex`
       }),
-      getTargets: async () => [{ id: 'page-1', type: 'page', url: 'app://-/index.html' }],
-      isCodexTarget: () => true
+      getTargets: async port => (port === 17775 ? [{ id: 'page-1', type: 'page', url: 'app://-/index.html' }] : [])
     }
   });
 
   assert.deepEqual(reusable, {
     port: 17775,
     identity: 'Chrome/test\nws://127.0.0.1:17775/devtools/browser/live-codex',
+    profilePath,
     targets: 1
   });
 

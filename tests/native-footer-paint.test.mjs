@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import postcss from 'postcss';
 import { chromium } from '@playwright/test';
-import { loadNativeBundle, key, text, prop, nodes } from './native-bundle-current-helper.mjs';
+import { loadNativeBundle, key, text, prop, nodes, ownNodes, nativeFunction } from './native-bundle-current-helper.mjs';
 
 const theme = fs.readFileSync(new URL('../runtime/wukong-codex-theme-background-v13.css', import.meta.url), 'utf8');
 const provenance = JSON.parse(fs.readFileSync(new URL('../docs/native-asar-provenance.json', import.meta.url), 'utf8'));
@@ -28,18 +28,24 @@ const loadNative = () => {
     assert.equal(values.length, 1, `Native footer ${name} class contract changed`);
     return [name, values[0]];
   }));
-  const leaf = content.find(node => node.type === 'CallExpression' && text(node.arguments[0]) === 'div' && prop(node.arguments[1], 'aria-hidden'));
+  const leaf = content.find(node => node.type === 'CallExpression' && prop(node.arguments[1], 'aria-hidden'));
   assert.ok(leaf && !prop(leaf.arguments[1], 'children'), 'Native footer paint must remain an empty aria-hidden leaf');
+  const layout = content.find(node => node.type === 'VariableDeclarator' && node.id.name === leaf.arguments[0]?.name)?.init;
+  assert.ok(layout?.operator === '??' && text(layout.right) === 'div' && key(layout.left?.expression?.property) === 'Layout',
+    'Native footer paint uses the layout host and defaults to a div');
+  const layoutLookup = layout.left.expression.object.callee.expressions.at(-1);
+  assert.ok(bundle.imports(record)[layoutLookup.object.name], 'Native footer layout passes through its imported context');
   const classCall = content.find(node => node.type === 'CallExpression' && node.arguments.some(argument => text(argument) === classes.background));
   assert.equal(classCall?.callee.type, 'SequenceExpression');
   const classNameMember = classCall.callee.expressions.at(-1);
   // Only the installed pure renderer executes. JSX, compiler cache and the
   // class joiner are transports; no native app state or business hook runs.
-  const render = new Function(member(content, 'c'), member(content, 'jsx'), classNameMember.object.name,
+  const render = new Function(member(content, 'c'), member(content, 'jsx'), classNameMember.object.name, layoutLookup.object.name,
     `return (${record.source.slice(renderer.start, renderer.end)});`)(
     { c: length => Array(length).fill(Symbol.for('react.memo_cache_sentinel')) },
     { jsx: (tag, props) => ({ tag, props }) },
-    { [key(classNameMember.property)]: (...values) => values.flat(Infinity).filter(value => typeof value === 'string' && value).join(' ') });
+    { [key(classNameMember.property)]: (...values) => values.flat(Infinity).filter(value => typeof value === 'string' && value).join(' ') },
+    { [key(layoutLookup.property)]: () => undefined });
   const exportName = Object.entries(bundle.exports(record)).find(([, value]) => value.name === renderer.id.name)?.[0];
   assert.ok(exportName, 'Current footer export must resolve from its real module contract');
   const consumers = bundle.findModules([`"${record.id}"`]).flatMap(item => {
@@ -114,11 +120,11 @@ test('shared footer leaves clear in Dots and body portals without changing geome
     </style></head><body><div id="root">
       <div id="footer" data-thread-scroll-footer="true"><button id="call">Call</button></div>
       <div id="preview-reserve" class="thread-scroll-container">${paint('portal-fade', 'fade')}</div>
-      <section id="dots" class="messaging-root messaging-embedded"><div data-app-shell-main-content-layout><div class="composer-wrap">
+      <section id="dots" class="messaging-root messaging-embedded"><div data-app-shell-main-pane><div class="composer-wrap">
         <div id="disclaimer" class="composer-disclaimer-above relative">${paint('dot-disclaimer', 'surface')}<span>Disclaimer</span></div>
         <div id="dot-carrier" class="reply-chain-host reply-chain-host-open">${paint('dot-combined')}<input id="message" aria-label="Message" style="position:relative"></div>
       </div></div></section>
-      <section id="main" data-app-shell-main-content-layout>${paint('home-combined')}${paint('health-surface', 'surface')}
+      <section id="main" data-app-shell-main-pane>${paint('home-combined')}${paint('health-surface', 'surface')}
         <div id="image-preview" aria-hidden="true" class="pointer-events-none test-gradient"><img alt="Preview"></div>
         <div id="no-module" aria-hidden="true" class="pointer-events-none test-gradient"></div>
         ${paint('with-children', 'fade', '<span>Native content</span>')}
@@ -181,22 +187,34 @@ test('thread footer clears only native backdrop and voice focus paint once the w
   const focusUtility = `has-[[${focusMarker}]]:bg-surface`;
   const records = native.bundle.findModules(['data-thread-composer-backdrop', 'data-thread-scroll-footer']);
   assert.equal(records.length, 1, 'Current ThreadScrollLayout backdrop owner changed');
-  const outerFooters = nodes(records[0].ast).flatMap(node => {
-    if (node.type !== 'CallExpression' || text(node.arguments[0]) !== 'div') return [];
+  const [thread] = records;
+  const outerFooters = nodes(thread.ast).flatMap(node => {
+    if (node.type !== 'CallExpression') return [];
     const props = node.arguments[1];
     const child = prop(props, 'children');
     if (child?.type !== 'CallExpression' || text(prop(child.arguments[1], 'data-thread-scroll-footer')) !== 'true') return [];
-    const carrier = prop(child.arguments[1], 'children')?.elements?.find(item => prop(item?.arguments?.[1], 'data-thread-composer-backdrop'));
-    if (!carrier) return [];
+    const column = prop(child.arguments[1], 'children')?.elements?.find(item =>
+      text(prop(item?.arguments?.[1], 'className')) === 'thread-composer-column');
+    const columnProps = column?.arguments?.[1];
+    const backdrop = prop(columnProps, 'children');
+    if (!prop(backdrop?.arguments?.[1], 'data-thread-composer-backdrop')) return [];
+    const layoutTag = node.arguments[0]?.name;
+    assert.ok(layoutTag && [child, column, backdrop].every(call => call.arguments[0]?.name === layoutTag),
+      'The footer, composer column and backdrop share the native layout host');
+    const owner = nativeFunction(thread, props.start);
+    const layout = ownNodes(owner.ast).find(item => item.type === 'VariableDeclarator' && item.id.name === layoutTag)?.init;
+    assert.ok(layout?.operator === '??' && text(layout.right) === 'div' && key(layout.left?.expression?.property) === 'Layout',
+      'The ordinary desktop thread renders the current layout-host fallback as divs');
     const classes = nodes(prop(props, 'className')).map(text);
     const utility = classes.find(value => value.split(/\s+/).includes(focusUtility));
     const moduleClass = classes.find(value => /^footer-\S+$/.test(value));
-    return utility && moduleClass ? [{ moduleClass, outerClass: `${moduleClass} ${utility} bottom-0` }] : [];
+    const columnClass = text(prop(columnProps, 'className'));
+    return utility && moduleClass ? [{ moduleClass, columnClass, outerClass: `${moduleClass} ${utility} bottom-0` }] : [];
   });
   assert.equal(outerFooters.length, 1, 'Native focus paint must sit on the parent of the semantic thread footer');
   assert.ok(native.bundle.findModules([`"${focusMarker}"`]).some(record => nodes(record.ast)
     .some(node => node.type === 'Property' && key(node.key) === focusMarker)), 'Native voice stage must emit the focus marker');
-  const [{ outerClass, moduleClass }] = outerFooters;
+  const [{ outerClass, moduleClass, columnClass }] = outerFooters;
   const pseudoSelector = `.${moduleClass}:has([data-thread-composer-backdrop] [data-composer-body])`;
   const backdropCss = native.bundle.stylesheetAssets([pseudoSelector])[0];
   assert.ok(backdropCss, 'Native thread footer backdrop stylesheet is missing');
@@ -219,19 +237,25 @@ test('thread footer clears only native backdrop and voice focus paint once the w
   const section = (id, classes, content, style = '') => `<section class="host"><div id="${id}" class="${escapeAttribute(classes)}" style="${style}">${content}</div></section>`;
   const footer = (content, id = '') => `<div ${id ? `id="${id}"` : ''} data-thread-scroll-footer="true" class="relative w-full shrink-0 fixture-footer">${content}</div>`;
   const marked = `<div ${focusMarker}="true"></div>`;
-  const composer = '<div data-thread-composer-backdrop><div data-composer-body><button id="voice-control" class="pointer-events-auto">Voice action</button></div></div>';
+  const decor = '<div data-thread-composer-backdrop><div data-composer-body></div></div>';
+  const composer = `<div class="${columnClass}"><div data-thread-composer-backdrop><div data-composer-body><button id="voice-control" class="pointer-events-auto">Voice action</button></div></div></div>`;
   const body = section('focus-outer', outerClass, footer('<div id="voice-stage"></div>' + composer, 'focus-inner')) +
-    section('nested-decoy', outerClass, `<div>${footer(marked + '<div data-thread-composer-backdrop><div data-composer-body></div></div>')}</div>`) +
+    section('nested-decoy', outerClass, `<div>${footer(marked + `<div class="${columnClass}">${decor}</div>`)}</div>`) +
+    section('lookalike-column', outerClass, footer(`<div class="unrelated-column">${decor}</div>`)) +
     section('interactive-decoy', outerClass.replace('pointer-events-none ', ''), footer(marked)) +
     section('paint-decoy', outerClass.replace(focusUtility, ''), footer(marked), 'background-color:rgb(40,60,80)');
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 960, height: 640 } });
-    await page.setContent(`<html data-codex-window-type="electron"><head><style>${css}</style><style>${theme}</style><style>
+    await page.setContent(`<html data-codex-window-type="electron"><head><style>${css}</style><style id="theme">${theme}</style><style>
       body{margin:0}.host{position:relative;height:120px}.fixture-footer{height:86px}
       #voice-control{margin:16px;padding:6px 12px;background-color:rgb(35,65,85);color:white}
     </style></head><body><div id="root"><main data-app-shell-main-content-layout>${body}</main></div></body></html>`);
     const transparent = 'rgba(0, 0, 0, 0)';
+    const olderSelector = new RegExp(`,\\s*> \\[data-thread-scroll-footer="true"\\] > \\.${columnClass} > \\[data-thread-composer-backdrop\\] \\[data-composer-body\\]`, 'g');
+    assert.equal([...theme.matchAll(olderSelector)].length, 2, 'Remove both composer-column paths to reproduce the missed paint');
+    const previousTheme = theme.replace(olderSelector, '');
+    const setTheme = content => page.locator('#theme').evaluate((style, css) => { style.textContent = css; }, content);
     const state = ({ mode, themed, ready, focused }) => page.evaluate(({ mode, themed, ready, focused, focusMarker }) => {
       const root = document.documentElement;
       root.className = `electron-${mode}${themed ? ' forge-ink-mountain' : ''}`;
@@ -265,7 +289,11 @@ test('thread footer clears only native backdrop and voice focus paint once the w
       assert.match(normal['focus-outer'].before.image, /linear-gradient/);
       assert.notEqual(normal['focus-outer'].after.color, transparent);
       assert.match(normal['nested-decoy'].before.image, /linear-gradient/);
+      assert.match(normal['lookalike-column'].before.image, /linear-gradient/);
       await state({ mode, themed: true, ready: true, focused: false });
+      await setTheme(previousTheme);
+      assert.deepEqual(await read(), normal, `${mode}: previous selectors leave both band paints on the new composer column`);
+      await setTheme(theme);
       assert.deepEqual(await read(), cleared(normal), `${mode}: clear normal footer pseudos only`);
       await state({ mode, themed: false, ready: true, focused: true });
       const focused = await read();
@@ -291,7 +319,8 @@ test('thread footer clears only native backdrop and voice focus paint once the w
         .host:first-child{height:172px;background:center 75%/cover url("data:image/jpeg;base64,${wallpaper}")}
         .host:first-child::before{content:"Composer footer · fixture";position:absolute;inset:12px auto auto 16px;color:#fff;font:14px sans-serif}
         #focus-outer{height:110px}
-        #focus-inner{display:grid;place-items:center}
+        #focus-inner{height:100%;display:grid;place-items:center}
+        #focus-inner [data-thread-composer-backdrop]{display:grid;place-items:center}
         #voice-control{position:relative;z-index:1;border-radius:18px;min-width:280px;min-height:52px;margin:0;
           background:var(--color-surface-elevated-secondary);color:var(--color-text);text-align:start;padding-inline:16px}
       ` });
@@ -299,9 +328,12 @@ test('thread footer clears only native backdrop and voice focus paint once the w
       for (const mode of ['dark', 'light']) {
         await page.emulateMedia({ colorScheme: mode });
         await state({ mode, themed: true, ready: true, focused: false });
-        await page.locator('.host').first().screenshot({
-          path: path.join(previewDirectory, `${mode}-thread-footer-fixture-20261115.png`)
-        });
+        for (const [label, content] of [['before', previousTheme], ['after', theme]]) {
+          await setTheme(content);
+          await page.locator('.host').first().screenshot({
+            path: path.join(previewDirectory, `${mode}-thread-footer-column-${label}-fixture-20261212.png`)
+          });
+        }
       }
     }
   } finally { await browser.close(); }

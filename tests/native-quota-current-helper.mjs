@@ -49,34 +49,55 @@ const recoveryButtonBinding = (bundle, noticeRecord) => {
   assert.equal(buttons.length, 1, 'Native recovery CTA must resolve its Button import');
   const [button] = buttons;
   const buttonRecord = bundle.module(button.id), buttonNodes = nodes(buttonRecord.ast);
+  const recipes = buttonNodes.filter(node => node.type === 'CallExpression' &&
+    ['color', 'size', 'radius', 'contentLayout'].every(name => prop(node.arguments[0], name)))
+    .map(call => {
+      const callee = call.callee.expressions?.at(-1);
+      return callee?.type === 'MemberExpression' && bundle.imports(buttonRecord)[callee.object.name]?.id;
+    }).filter(Boolean);
+  assert.equal(recipes.length, 1, 'Native Button keeps one style recipe import');
+  const recipe = bundle.module(recipes[0]);
   assert.ok(bundle.exports(buttonRecord)[button.exportName] &&
-    buttonNodes.some(node => prop(node, 'recoveryAction') && prop(node, 'composer')) &&
+    nodes(recipe.ast).some(node => prop(node, 'recoveryAction') && prop(node, 'composer')) &&
     buttonNodes.some(node => node.type === 'CallExpression' && text(node.arguments[0]) === 'button'),
   'Native Button must retain the quota and composer presentation variants');
-  return button;
+  return { ...button, recipe: recipe.id };
 };
 
 let cached;
 export const loadQuotaNative = () => {
   if (cached) return cached;
   const bundle = loadNativeBundle({ archive: quotaArchive });
-  const recovery = bundle.findModules(['aria-live', 'banner-', 'role:"status"']).filter(record =>
-    nodes(record.ast).some(node => node.type === 'CallExpression' && text(prop(node.arguments[1], 'role')) === 'status' &&
-      text(prop(node.arguments[1], 'aria-live')) === 'polite') &&
-    nodes(record.ast).some(node => node.type === 'Property' && key(node.key) === 'value' &&
-      nodes(node.value).some(value => text(value) === 'recovery')));
-  assert.equal(recovery.length, 1, 'Native recovery presentation module must be unique');
-  const bannerRecord = recovery[0], banner = nativeFunction(bannerRecord, 'role:"status"');
-  const aside = banner.nodes.find(node => node.type === 'CallExpression' && text(prop(node.arguments[1], 'role')) === 'status');
-  const classes = { banner: banner.nodes.map(text).find(value => /^banner-\S+$/.test(value)),
-    description: banner.nodes.map(text).find(value => /^description-\S+$/.test(value)) };
-  assert.ok(classes.banner && classes.description, 'Native recovery CSS classes changed');
   const noticeRecord = bundle.findModules(['"composerContext"', '"recovery"', 'attachedToComposer']).filter(record => record.source.length < 50000);
   assert.equal(noticeRecord.length, 1, 'Native generic notice module changed');
   const notice = nativeFunction(noticeRecord[0], 'attachedToComposer');
+  const recoveryCalls = notice.nodes.filter(node => node.type === 'CallExpression' &&
+    ['responsive', 'title', 'content', 'actions'].every(name => prop(node.arguments[1], name)))
+    .map(call => jsxImport(call, bundle.imports(noticeRecord[0]))).filter(Boolean);
+  assert.equal(recoveryCalls.length, 1, 'The native Notice retains one recovery renderer');
+  const recovery = recoveryCalls[0];
+  const bannerRecord = bundle.module(recovery.id), banner = nativeFunction(bannerRecord, '"aria-live"');
+  assert.ok(bundle.exports(bannerRecord)[recovery.exportName], 'The recovery presentation export remains identifiable');
+  const valueIncludes = (expression, value) => text(expression) === value ||
+    (expression?.type === 'Identifier' && ownNodes(banner.ast).some(node =>
+      (node.type === 'AssignmentExpression' && node.left.name === expression.name && text(node.right) === value) ||
+      (node.type === 'VariableDeclarator' && node.id.name === expression.name && text(node.init) === value)));
+  const aside = banner.nodes.find(node => node.type === 'CallExpression' &&
+    valueIncludes(prop(node.arguments[1], 'role'), 'status') &&
+    valueIncludes(prop(node.arguments[1], 'aria-live'), 'polite'));
+  assert.ok(aside, 'Native Recovery still renders a polite status surface');
+  const classes = { banner: banner.nodes.map(text).find(value => /^banner-\S+$/.test(value)),
+    description: banner.nodes.map(text).find(value => /^description-\S+$/.test(value)) };
+  assert.ok(classes.banner && classes.description, 'Native recovery CSS classes changed');
   const button = recoveryButtonBinding(bundle, noticeRecord[0]);
-  const placementCall = banner.nodes.find(node => node.type === 'CallExpression' && prop(node.arguments[1], 'children') === aside && node.arguments[0]?.type === 'MemberExpression');
-  const placementImport = placementCall && bundle.imports(bannerRecord)[placementCall.arguments[0].object.name];
+  const surfaceBinding = ownNodes(banner.ast).find(node => node.type === 'AssignmentExpression' && node.right === aside)?.left.name;
+  const placementCall = banner.nodes.find(node => node.type === 'CallExpression' && (
+    prop(node.arguments[1], 'children') === aside || (surfaceBinding && prop(node.arguments[1], 'children')?.name === surfaceBinding)
+  ));
+  const placementJsx = placementCall?.arguments[0];
+  const placementModule = placementJsx?.object || ownNodes(banner.ast).find(node => node.type === 'AssignmentExpression' &&
+    node.left.name === placementJsx?.name && node.right.type === 'MemberExpression')?.right.object;
+  const placementImport = placementModule && bundle.imports(bannerRecord)[placementModule.name];
   assert.ok(placementImport, 'Native quota placement boundary changed');
   const placementRecord = bundle.module(placementImport.id);
   const placement = nativeFunction(placementRecord, 'className:"contents"');
@@ -94,19 +115,19 @@ export const loadQuotaNative = () => {
   const contextFactories = ownNodes(visibilityRecord.ast).filter(node => node.type === 'VariableDeclarator' &&
     node.init?.type === 'CallExpression' && key(node.init.callee.expressions?.at(-1)?.property) === 'createContext');
   assert.ok(visibilityExports[visibilityImport.exportName] && contextFactories.length === Object.keys(visibilityExports).length &&
-    Object.values(visibilityImports).every(imported => imported.id === 'zd8w') &&
+    Object.values(visibilityImports).every(imported => imported.id === 'AApV') &&
     Object.values(visibilityExports).every(value => contextFactories.some(factory => factory.id.name === value.name)),
   'Visible-surface dependency must remain a React-context-only presentation module');
   const requireName = visibilityRecord.ast.params[2].name;
   assert.ok(ownNodes(visibilityRecord.ast).filter(node => node.type === 'CallExpression').every(call =>
-    call.callee.name === requireName && text(call.arguments[0]) === 'zd8w' ||
+    call.callee.name === requireName && text(call.arguments[0]) === 'AApV' ||
     call.callee.object?.name === requireName && key(call.callee.property) === 'd' ||
     call.callee.type === 'SequenceExpression' && key(call.callee.expressions.at(-1)?.property) === 'createContext' &&
-      visibilityImports[call.callee.expressions.at(-1).object.name]?.id === 'zd8w' && call.arguments.length === 1 &&
+    visibilityImports[call.callee.expressions.at(-1).object.name]?.id === 'AApV' && call.arguments.length === 1 &&
       (call.arguments[0].type === 'Literal' || call.arguments[0].type === 'UnaryExpression' && call.arguments[0].operator === '!' &&
         call.arguments[0].argument.type === 'Literal')),
   'The visible-surface context module must not execute transport or business calls');
-  const harness = presentationHarness(bundle, [button.id, visibilityRecord.id]);
+  const harness = presentationHarness(bundle, [button.id, button.recipe, visibilityRecord.id, composerRecord[0].id]);
   const defaults = composerRoot.nodes.find(node => node.type === 'MemberExpression' && key(node.property) === 'DefaultsProvider');
   assert.equal(defaults?.object.type, 'MemberExpression', 'Native composer tooltip-defaults boundary changed');
   const defaultsImport = bundle.imports(composerRecord[0])[defaults.object.object.name];
@@ -187,6 +208,11 @@ export const loadQuotaNative = () => {
   'Native disclaimer lazy-load transport changed');
   // Never invoke its importer, preload or account-specific disclaimer code.
   harness.modules[lazyImport.id] = { [lazyImport.name]: () => () => null };
+  const fallback = nodes(prop(lazyCall.arguments[1], 'errorFallback')).find(node => node.type === 'CallExpression' &&
+    text(prop(node.arguments[1], 'id')) === 'composer.home.disclaimerLoadError');
+  const message = fallback && jsxImport(fallback, bundle.imports(hostRecord[0]));
+  assert.ok(message, 'The disclaimer module retains an inert localized error fallback');
+  harness.modules[message.id] = { [message.exportName]: props => props.defaultMessage };
   const exportedName = (record, fn) => {
     const matches = Object.entries(bundle.exports(record)).filter(([, expression]) => expression === fn.ast ||
       expression.type === 'Identifier' && fn.ast.id && expression.name === fn.ast.id.name);

@@ -76,8 +76,11 @@ test('activity sidebar keeps its native paint and cannot become the conversation
   const jsx = node => node.type === 'CallExpression' && node.arguments[1]?.type === 'ObjectExpression';
   const navigation = nodes(shell.ast).find(node => jsx(node) && prop(node.arguments[1], 'data-sidebar-navigation-root'));
   const slate = nodes(shell.ast).find(node => jsx(node) && prop(node.arguments[1], 'data-slate-sidebar-content'));
-  const floatingShell = nodes(shell.ast).find(node => jsx(node) && text(node.arguments[0]) === 'aside' &&
+  const floatingHost = nodes(shell.ast).find(node => jsx(node) &&
     text(prop(node.arguments[1], 'data-testid')) === 'app-shell-floating-left-panel');
+  const floatingShell = nodes(prop(floatingHost?.arguments[1], 'children')).find(node => jsx(node) &&
+    text(node.arguments[0]) === 'aside' && prop(node.arguments[1], 'data-app-shell-floating-left-panel'));
+  assert.ok(floatingShell, 'The floating sidebar paints on the native aside inside its positioning wrapper');
   const owner = nativeFunction(shell, navigation.start);
   const activityCall = ownNodes(owner.ast).find(node => jsx(node) && prop(node.arguments[1], 'showBack') &&
     node.arguments[0]?.type === 'MemberExpression');
@@ -88,12 +91,20 @@ test('activity sidebar keeps its native paint and cannot become the conversation
   const providerRenderer = ownNodes(provider.ast).find(node => node.type === 'FunctionDeclaration' && node.id.name === providerExport?.name);
   const lazyCall = ownNodes(providerRenderer).find(node => jsx(node) && node.arguments[0]?.type === 'Identifier' &&
     node.arguments[1].properties.some(property => property.type === 'SpreadElement'));
-  const lazyDeclaration = ownNodes(provider.ast).find(node => node.type === 'VariableDeclarator' && node.id.name === lazyCall?.arguments[0].name);
+  const selectedBranch = ownNodes(providerRenderer).find(node => node.type === 'VariableDeclarator' &&
+    node.id.name === lazyCall?.arguments[0].name && node.init?.type === 'ConditionalExpression');
+  assert.ok(selectedBranch, 'The shared sidebar selects between its lazy Activity renderers');
+  const branches = [key(selectedBranch.init.consequent), key(selectedBranch.init.alternate)];
+  const lazyDeclaration = ownNodes(provider.ast).find(node => node.type === 'VariableDeclarator' && branches.includes(node.id.name) &&
+    nodes(node.init).some(child => child.type === 'MemberExpression' && key(child.property) === 'ActivitySidebar'));
   const activityLoad = nodes(lazyDeclaration).find(node => node.type === 'MemberExpression' && key(node.property) === 'ActivitySidebar');
-  const activityBind = nodes(activityLoad).find(node => node.type === 'CallExpression' && key(node.callee.property) === 'bind' && text(node.arguments[1]));
-  assert.ok(activityBind, 'The shared sidebar must render the lazy ActivitySidebar export');
-  const activity = bundle.module(text(activityBind.arguments[1]));
-  const navigationClass = nodes(prop(navigation.arguments[1], 'className')).map(text).find(value => value.endsWith('overflow-hidden sidebar-navigation'));
+  const activityImport = nodes(activityLoad?.object).find(node => node.type === 'CallExpression' &&
+    node.callee.name === provider.ast.params[2].name && node.arguments[0]?.type === 'Literal');
+  assert.ok(activityImport, 'The shared sidebar must render the lazy ActivitySidebar export');
+  const activity = bundle.module(text(activityImport.arguments[0]));
+  const navigationClassBinding = prop(navigation.arguments[1], 'className');
+  const navigationClass = ownNodes(owner.ast).filter(node => node.type === 'AssignmentExpression' && node.left.name === navigationClassBinding.name)
+    .flatMap(node => nodes(node.right)).map(text).find(value => value.split(' ').includes('sidebar-navigation'));
   const slateOwner = nativeFunction(shell, slate.start);
   const slateClass = slateOwner.nodes.map(text).find(value => value.endsWith('overflow-hidden sidebar-navigation'));
   const slatePopover = slateOwner.nodes.map(text).find(value => value.includes('bg-(--app-shell-sidebar-popover-background)'));
@@ -117,10 +128,12 @@ test('activity sidebar keeps its native paint and cannot become the conversation
       for (const [floating, wrap, peeking] of [[false, false, false], [false, true, false], [false, true, true], [true, true, false]]) for (const view of activityViews) {
         const section = `<section id="activity" class="${activityClass}" aria-label="Fixture activity">${view}</section>`;
         const children = wrap ? `<div id="slate" data-slate-sidebar-content="true" class="${slateClass} ${peeking ? slatePopover : ''}"><div>${section}</div></div>` : section;
-        const shellAttributes = floating ? `class="${floatingClass}" data-testid="app-shell-floating-left-panel"` : 'class="app-shell-left-panel"';
+        const shellAttributes = floating ? `class="${floatingClass}" data-app-shell-floating-left-panel="true"` : 'class="app-shell-left-panel"';
+        const aside = `<aside ${shellAttributes} data-app-shell-left-panel-appearance="default">
+          <div id="shared" class="${navigationClass}" data-sidebar-navigation-root="true">${children}</div></aside>`;
         await page.setContent(`<html class="electron-${mode}" data-theme="${mode}" style="color-scheme:${mode}"><style>${nativeCss}</style>
-          <style>aside{display:flex;height:320px;width:300px}</style><aside ${shellAttributes} data-app-shell-left-panel-appearance="default">
-          <div id="shared" class="${navigationClass}" data-sidebar-navigation-root="true">${children}</div></aside></html>`);
+          <style>aside{display:flex;height:320px;width:300px}</style>
+          ${floating ? `<div data-testid="app-shell-floating-left-panel">${aside}</div>` : aside}</html>`);
         await page.evaluate(adapterExpression);
         const read = () => page.locator('#shared,#slate,#activity').evaluateAll(elements => elements.map(element => {
           const style = getComputedStyle(element), rect = element.getBoundingClientRect();
@@ -134,7 +147,13 @@ test('activity sidebar keeps its native paint and cannot become the conversation
         assert.equal(await page.evaluate(() => adapter.conversationSidebar()), null, 'The activity branch is excluded from conversation sampling');
         if (floating) assert.match(await page.locator('aside').evaluate(element => getComputedStyle(element).backdropFilter), /^blur\(/,
           'The floating shell keeps its separate glass material');
-        await page.locator('#activity').evaluate(element => element.replaceWith(document.createElement('nav')));
+        await page.locator('#activity').evaluate(element => {
+          const navigation = document.createElement('nav');
+          const thread = document.createElement('button');
+          thread.textContent = 'Fixture thread';
+          navigation.append(thread);
+          element.replaceWith(navigation);
+        });
         assert.equal(await page.evaluate(() => adapter.conversationSidebar()?.id), 'shared');
         if (!floating) assert.match((await read())[0].paint[2], /^blur\(/, 'The docked wrapper resumes conversation material on return');
         if (peeking) assert.equal(await page.locator('#slate').evaluate(element => getComputedStyle(element).backgroundColor),

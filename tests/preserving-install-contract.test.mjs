@@ -53,7 +53,7 @@ test('public install links the live repository without copying a retained theme 
   assert.match(hook, /const themeAvailable = \[marker, host, theme, style, \.\.\.\(portable \? \[\] : \[activator\]\)\]/);
   assert.match(hook, /const target = themeAvailable \? process\.execPath : official/);
   assert.match(hook, /tasklist\.exe/);
-  assert.match(hook, /AbortSignal\.timeout\(5_000\)/);
+  assert.match(hook, /findReusableDevToolsChannel\(\{ profilePaths \}\)/);
   assert.match(hook, /launch-notices/);
   assert.doesNotMatch(hook, /Get-CimInstance|Get-WmiObject|wmic(?:\.exe)?/i);
   assert.match(hook, /launcher-bridges/);

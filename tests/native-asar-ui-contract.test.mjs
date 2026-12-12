@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import postcss from 'postcss';
-import { loadNativeBundle, key, text, prop, nodes, ownNodes, nativeFunction, nativeObject } from './native-bundle-current-helper.mjs';
+import { loadNativeBundle, key, text, prop, nodes, ownNodes, nativeFunction } from './native-bundle-current-helper.mjs';
 import { loadNativeShell } from './native-shell-current-helper.mjs';
 const provenance = JSON.parse(fs.readFileSync(
   new URL('../docs/native-asar-provenance.json', import.meta.url),
@@ -120,66 +120,59 @@ test('native Dots header exposes an empty decorative anchor surface separate fro
   const anchors = new Set(headerNodes.filter(node => node.type === 'VariableDeclarator' &&
     text(node.init).startsWith('--orbit-messaging-header-')).map(node => node.id.name));
   assert.ok(anchors.size, drift);
-  const nativeDivs = headerNodes.filter(node => node.type === 'CallExpression' &&
-    text(node.arguments[0]) === 'div' && node.arguments[1]?.type === 'ObjectExpression')
-    .map(node => node.arguments[1]);
-  const positionAnchor = props => {
-    const style = prop(props, 'style');
-    if (style?.type !== 'Identifier') return prop(style, 'positionAnchor');
-    // The current compiler memoizes the interactive header's style object.
-    // Resolve only literal object assignments in this renderer's own scope;
-    // do not mistake a same-named binding in a nested renderer for its anchor.
-    const owner = nativeFunction(header, props.start);
-    const boundStyles = ownNodes(owner.ast).flatMap(node => {
-      if (node.type === 'VariableDeclarator' && node.id?.name === style.name) return [node.init];
-      if (node.type === 'AssignmentExpression' && node.left.type === 'Identifier' &&
-          node.left.name === style.name) return [node.right];
-      return [];
-    }).filter(node => node?.type === 'ObjectExpression' && anchors.has(prop(node, 'positionAnchor')?.name));
-    assert.ok(boundStyles.length <= 1, `${drift}: ambiguous memoized anchor style`);
-    return prop(boundStyles[0], 'positionAnchor');
+  const jsxCalls = headerNodes.filter(node => node.type === 'CallExpression' &&
+    ['jsx', 'jsxs'].includes(key(node.callee.expressions?.at(-1)?.property)) && node.arguments[1]?.type === 'ObjectExpression');
+  const resolveLocal = (props, expression, isMatch) => {
+    if (!expression) return;
+    const scope = ownNodes(nativeFunction(header, props.start).ast);
+    const follow = (value, seen) => {
+      if (isMatch(value)) return [value];
+      if (value?.type === 'ConditionalExpression') {
+        return [...follow(value.consequent, seen), ...follow(value.alternate, seen)];
+      }
+      if (value?.type !== 'Identifier' || seen.has(value.name)) return [];
+      const visited = new Set([...seen, value.name]);
+      return scope.flatMap(node => {
+        if (node.type === 'VariableDeclarator' && node.id.name === value.name) return follow(node.init, visited);
+        if (node.type === 'AssignmentExpression' && node.left.type === 'Identifier' &&
+          node.left.name === value.name) return follow(node.right, visited);
+        return [];
+      });
+    };
+    const matches = [...new Set(follow(expression, new Set()))];
+    assert.ok(matches.length <= 1, `${drift}: ambiguous memoized header value`);
+    return matches[0];
   };
-  const anchored = nativeDivs.filter(props => anchors.has(positionAnchor(props)?.name));
+  const anchored = jsxCalls.filter(call => {
+    const props = call.arguments[1];
+    return resolveLocal(props, prop(props, 'style'), value => anchors.has(prop(value, 'positionAnchor')?.name));
+  });
   const isTrue = node => node?.type === 'Literal' && node.value === true ||
     node?.type === 'UnaryExpression' && node.operator === '!' && node.argument?.value === 0;
-  const decorative = anchored.filter(props => isTrue(prop(props, 'aria-hidden')) &&
-    text(prop(props, 'className')).split(/\s+/).includes('pointer-events-none') &&
+  const decorative = anchored.filter(call => text(call.arguments[0]) === 'div').map(call => call.arguments[1])
+    .filter(props => isTrue(prop(props, 'aria-hidden')) &&
     !prop(props, 'children'));
-  assert.ok(decorative.length, drift);
-  assert.ok(anchored.some(props => prop(props, 'children')), `${drift}: interactive header siblings missing`);
-  assert.ok(headerNodes.some(node => text(node).includes('[data-app-shell-main-content-layout]')) &&
+  assert.equal(decorative.length, 1, drift);
+  assert.ok(anchored.some(call => prop(call.arguments[1], 'children')), `${drift}: interactive header siblings missing`);
+  assert.ok(headerNodes.some(node => text(node) === '[data-app-shell-main-pane]') &&
     headerNodes.some(node => node.type === 'MemberExpression' && key(node.property) === 'createPortal'),
     `${drift}: header decoration may leave the messaging-root subtree`);
 
-  const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  for (const props of decorative) {
-    const className = prop(props, 'className');
-    const nativeClasses = [...text(className).split(/\s+/).filter(Boolean), ...(className.expressions || []).filter(node => node.type === 'MemberExpression')
-      .map(member => {
-        assert.equal(member.object.type, 'MemberExpression', `${drift}: CSS module binding`);
-        const imported = bundle.imports(header)[member.object.object.name];
-        assert.ok(imported, `${drift}: CSS module import`);
-        const record = bundle.module(imported.id);
-        let expression = bundle.exports(record)[key(member.object.property)];
-        // Rspack guards this pure CSS export by renderer runtime ID.
-        if (expression?.type === 'ConditionalExpression') {
-          assert.equal(expression.alternate.value, null, `${drift}: conditional CSS export`);
-          expression = expression.consequent;
-        }
-        return nativeObject(record, expression)[key(member.property)];
-      })];
-    const css = nativeClasses.flatMap(name => bundle.stylesheetAssets([name]))
-      .map(asset => bundle.read(asset)).join('\n');
-    const gradientClasses = new Set();
-    postcss.parse(css).walkRules(rule => {
-      if (!rule.nodes.some(node => node.type === 'decl' && node.prop === 'background-image' &&
-        node.value.includes('linear-gradient('))) return;
-      for (const name of nativeClasses) {
-        const escapedClass = name.replace(/[^\w-]/g, character => `\\${character}`);
-        if (new RegExp(`\\.${escape(escapedClass)}(?![\\w-])`).test(rule.selector)) gradientClasses.add(name);
-      }
+  const [props] = decorative;
+  const classCall = resolveLocal(props, prop(props, 'className'), value => value?.type === 'CallExpression' &&
+    value.arguments.some(argument => text(argument).split(/\s+/).includes('pointer-events-none')));
+  assert.ok(classCall, `${drift}: decoration must remain pointer-inert`);
+  const utility = classCall.arguments.flatMap(argument => text(argument).split(/\s+/))
+    .find(name => name.startsWith('bg-[image:var(--app-shell-content-fade,'));
+  assert.ok(utility, `${drift}: empty anchor surface no longer owns the native gradient`);
+  const cssSelector = `.${utility.replace(/[^\w-]/g, character => `\\${character}`)}`;
+  const nativeRules = bundle.stylesheetAssets([cssSelector]).flatMap(asset => {
+    const matches = [];
+    postcss.parse(bundle.read(asset)).walkRules(cssSelector, rule => {
+      rule.walkDecls('background-image', declaration => matches.push(declaration.value));
     });
-    assert.ok(nativeClasses.some(name => gradientClasses.has(name)),
-    `${drift}: empty anchor surface no longer owns the native gradient`);
-  }
+    return matches;
+  });
+  assert.ok(nativeRules.some(value => /^var\(--app-shell-content-fade,linear-gradient\(/.test(value)),
+    `${drift}: background utility must draw the native fallback gradient`);
 });

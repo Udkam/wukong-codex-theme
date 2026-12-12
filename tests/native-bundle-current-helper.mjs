@@ -116,6 +116,15 @@ export const presentationHarness = (bundle, auditedPresentationModules = []) => 
     h6hS: { o: pass }, l2oX: { x: pass },
     suct: { N: pass },
   };
+  // Native dependencies are still presentation-only in the December renderer;
+  // its JSX, React and motion package module IDs changed.
+  Object.assign(modules, {
+    alUj: jsx, niyd: modules.QosV, AApV: react, nucZ: modules.K4Cx,
+    gLTP: { N: pass }, RmvK: { tF: () => true },
+    kCJ5: { d: value => value }, pUwf: { x: pass },
+    // The non-loading Button fixture never includes its spinner in the DOM.
+    RFM5: { T: () => null },
+  });
   const pure = new Set(['osar', 'cI4i', 'rsCP', 'uWmg', 'Ips7', 'FmJi', ...auditedPresentationModules]);
   const load = id => {
     if (Object.hasOwn(modules, id)) return modules[id];

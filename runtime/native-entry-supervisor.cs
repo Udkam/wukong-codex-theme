@@ -6,6 +6,7 @@ using System.IO;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 using Microsoft.Win32;
@@ -42,6 +43,7 @@ internal static class NativeEntrySupervisor
     private static string embeddedNodePath;
     private static string bridgePath;
     private static string profilePath;
+    private static string packagedProfilePath;
     private static string runValueName;
     private static string eventLogPath;
     private static EventWaitHandle stopEvent;
@@ -91,6 +93,7 @@ internal static class NativeEntrySupervisor
                 RemoveRunValue();
                 return 2;
             }
+            packagedProfilePath = ResolvePackagedProfilePath(localAppData);
 
             bool createdNew;
             instanceMutex = new Mutex(true, InstanceMutexName, out createdNew);
@@ -562,9 +565,37 @@ internal static class NativeEntrySupervisor
 
     private static bool HasCodexCdp()
     {
+        return HasCodexCdp(packagedProfilePath) || HasCodexCdp(profilePath);
+    }
+
+    private static string ResolvePackagedProfilePath(string localAppData)
+    {
         try
         {
-            string activePortPath = Path.Combine(profilePath, "DevToolsActivePort");
+            Match aumid = Regex.Match(
+                File.ReadAllText(bridgePath, Encoding.UTF8),
+                @"(?m)^const activationAumid = ""(OpenAI\.Codex_[a-z0-9]+)![a-z0-9._-]+"";\r?$",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            if (aumid.Success)
+            {
+                return Path.Combine(localAppData, "Packages", aumid.Groups[1].Value,
+                    "LocalCache", "Roaming", "Codex", "web", "Codex");
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return null;
+    }
+
+    private static bool HasCodexCdp(string candidateProfilePath)
+    {
+        try
+        {
+            if (String.IsNullOrEmpty(candidateProfilePath))
+            {
+                return false;
+            }
+            string activePortPath = Path.Combine(candidateProfilePath, "DevToolsActivePort");
             if (!File.Exists(activePortPath))
             {
                 return false;
