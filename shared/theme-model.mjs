@@ -153,7 +153,8 @@ export const DEFAULT_THEME = {
   background: {
     mode: 'gallery',
     source: 'managed-cinematic-gallery',
-    asset: 'backgrounds/battle-07.jpg',
+    asset: 'backgrounds/battle-01.jpg',
+    fixedSlot: 'B01',
     position: 'center center',
     landingPosition: 'center center',
     dim: 0.3,
@@ -207,6 +208,7 @@ export function validateTheme(value) {
   const b = value.background;
   if (
     !['gallery', 'local', 'solid'].includes(b.mode) ||
+    (b.fixedSlot !== undefined && (typeof b.fixedSlot !== 'string' || !/^[BS]\d{2}$/.test(b.fixedSlot))) ||
     typeof b.source !== 'string' ||
     !isPosition(b.position) ||
     !isPosition(b.landingPosition) ||
@@ -360,6 +362,9 @@ export function cssFor(theme, assetInput = '', motifInput = {}, uiAssetInput = {
   const primaryBattleScenes = orderedSceneList(entry => entry.mode === 'battle-primary') || (assets.length > 1 ? '1' : '0');
   const secondaryBattleScenes = orderedSceneList(entry => entry.mode === 'battle-secondary');
   const battleScenes = orderedSceneList(entry => String(entry.mode || '').startsWith('battle')) || primaryBattleScenes;
+  // Resolve the slot against this particular payload. A custom gallery may
+  // omit it, or display only a subset of the configured assets in Studio.
+  const fixed = b.fixedSlot ? assets.findIndex(entry => entry.slot === b.fixedSlot) : -1;
   const sceneRules = assets.map((entry, index) => {
     const tone = SCENE_TONES[entry.tone] || SCENE_TONES['celestial-ink'];
     const heroProfile = LANDING_HERO_PROFILES[entry.heroProfile] || (
@@ -397,6 +402,7 @@ export function cssFor(theme, assetInput = '', motifInput = {}, uiAssetInput = {
     motifVariables +
     uiAssetVariables +
     `--forge-scene-count:${assets.length};` +
+    (fixed < 0 ? '' : `--forge-fixed-scene:${fixed};--forge-fixed-mode:${assets[fixed].mode === 'scenery' ? 'scenery' : 'battle'};`) +
     `--forge-scenery-scenes:${sceneryScenes};--forge-battle-primary-scenes:${primaryBattleScenes};` +
     `--forge-battle-secondary-scenes:${secondaryBattleScenes || 'none'};--forge-battle-scenes:${battleScenes};` +
     `--forge-scene-bg:var(--forge-bg-0);` +

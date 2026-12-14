@@ -46,15 +46,19 @@
 
 设置可点击行由 data-settings-search-entry 与原生 hover token 关联；26.1120.5083.0 已撤去原自定义规则入口，通用反馈回归改由真实 security-linked-apps 的同一 clickable Row caller 承担，导入历史的按钮带有 import-history- 前缀的 aria-controls。主题只在 data-settings-panel／data-settings-search-root 内给这两类行映射较淡的悬停底色，深色为 rgba(183,205,224,.055)，浅色为 rgba(76,107,132,.035)。整行反馈沿用原生 hover 状态，原生图标、分隔线、圆角、键盘焦点轮廓和事件继续由组件控制。鼠标反馈只更换底色，强制色彩模式使用原生颜色。
 
-## 侧栏实际壁纸取色（2026-11-23，v131）
+## 侧栏取色、窗口菜单与 Dots（2026-12-15，v139）
 
-普通聊天导航由 default aside 中最外层的 data-sidebar-navigation-root／data-slate-sidebar-content 识别，peek 使用带原生 popover 背景 token 的 slate 内层。两者只消费专用 conversation 材质变量；共享 navigation-fill 继续用于设置及目录。Activity 的直接宿主、标记 section 与真实 settings-nav-scroll-container 排除保持。
+Windows Codex 26.1212.2500.0 的停靠侧栏由 `aside.app-shell-left-panel` 内最外层的 `[data-sidebar-navigation-root].sidebar-navigation` 绘制。新版省略了旧的外观属性，使用 `data-sidebar-flat`。导航前景色单独映射到 `nav.sidebar-foreground`。设置、目录与 Activity 保留各自的材质。
 
 沿用 adaptShellToImage 的真实 cover 裁切及 24×64 canvas。复用已读取像素和亮度上下阈值，对中段像素求 RGB 均值，原始像素均值提供回退；结果发布为 forge-sidebar-sampled-color。没有增加 canvas、DOM 测量或监听，sampleKey 缓存与原有亮度公式保留。dispose 和恢复原生均清除此新属性。
 
 深色材质保留采样色相并降低其亮度，以较低透明底配上下轻渐变；现有亮度样本结合场景 brightness／thread veil 自动提高亮背景衬底，首页不套对话 veil。浅色以原浅底为主、少量混入真实采样色。采样未就绪时回退既有场景配色，缺少场景标记则沿用原导航材质。
 
-可见 peek 由内层独占色层，外层保留原模糊而不重复填色。原生退出期间，即使已 inert／collapsed／aria-hidden，popover 背景 token 仍代表保留绘制，应等 token 退出后才恢复外层；真正 hidden／隐藏类及其祖先不清空可见外层。新材质仅在允许透明度且非强制色彩时启用，其余状态继续使用 Canvas 和无滤镜。
+浮动侧栏由外壳绘制，内部导航不叠加第二层。应用菜单在带有 `data-app-shell-application-menu-bar="true"` 的框架下，匹配直接子节点的工具栏高度和标题栏着色类，避免影响浮动面板内部的同色条。
+
+Dots 的 `.messaging-root.messaging-embedded .composer-wrap` 使用不透明底板，不采样后方内容。仅处理 default、opaque 和 secondary 三种普通输入表面，保留 inline 与拖放状态的原生绘制。
+
+主题从 `background.fixedSlot` 在本次可用资源中定位默认壁纸。已有的锁定选择优先，主动解锁后保存 `followSurface`。手动切换壁纸时同步更新锁定位置。
 
 ## 公共资料页与执行扫光（2026-11-22—23，v130）
 
@@ -70,7 +74,7 @@
 
 普通内容及 viewer header 的顶部渐变现在读取 `--app-shell-content-fade`。仅清除对应主内容或 header 内空、aria-hidden、pointer-events-none 的背景图；保留高度、定位、原生透明度和控件。Dots 继续按动态锚点清除自己的空装饰叶。
 
-新版设置用 `.settings-dialog` 统一绘制窗口材质，`.settings-dialog-sidebar` 提供阅读底色。`data-settings-panel` 内默认卡片已变为透明平铺行，主题让出其原生背景变量，显式 boxed 卡片继续使用玻璃底色。资料设置页没有 settings-panel 祖先，按 `data-settings-search-root` 及其直接 `data-profile-scroll` 子节点识别自己的背景壳；不依赖设置窗口容器。侧栏 peek 的嵌套 popover 绘制节点单独映射底色，不增加重复模糊。
+新版设置用 `.settings-dialog` 统一绘制窗口材质，`.settings-dialog-sidebar` 提供阅读底色。`data-settings-panel` 内默认卡片已变为透明平铺行，主题让出其原生背景变量，显式 boxed 卡片继续使用玻璃底色。资料设置页没有 settings-panel 祖先，按 `data-settings-search-root` 及其直接 `data-profile-scroll` 子节点识别自己的背景壳；不依赖设置窗口容器。
 
 首页字标的资源、168px 尺寸、文案及宿主透明度保持原样；首页壁纸不叠加灰雾或额外边缘遮罩。当前深浅色组件夹具与验证边界见 [预览说明](previews/README.md) 和 [验证记录](VALIDATION.md)。
 
@@ -96,7 +100,7 @@ Windows Codex 26.1111.2228.0 的 ThreadScrollLayout 通过外壳的 `::before` �
 
 Windows Codex 26.1106.6628.0 使用 secondary ghost 变量绘制悬停和展开菜单。v124 在两类侧栏行内同时映射新版 secondary 和旧版 primary 变量。新版以 `bg-text-accent/10` 标记拖放目标，主题在此状态让出底色和描边，文件拖放继续由 `data-file-drop-active` 隔离。
 
-v125 将普通导航入口的 secondary ghost 变量映射到通用悬停底色，涵盖行与行的伪元素。当前活动侧栏把有无障碍标签的 Activity section 挂在共享导航或其 slate 包装中。主题按该结构识别活动内容，让共享导航保留原生绘制，并从对话侧栏的采样范围排除。浮动侧栏外壳继续使用独立材质。
+导航入口根据原生行或伪元素的打开状态映射 secondary ghost。带无障碍标签的 Activity section 由共享导航承载，沿用原生绘制，不纳入对话侧栏的取色范围。
 
 首页标题game-source是heading div，并非hero布局祖先；其子span可能包含真实项目选择按钮。home-icon是独立motion图标容器，父级通过原生opacity动画进出。主题直接对这两个语义owner绘制，与后续运行时属性共享字标／题字；不强制父级visibility，不改真实标题子控件的点击或布局。quote关闭与高对比路径也覆盖未标记节点。
 
@@ -182,7 +186,7 @@ PageSurface、CodeSurface、Popover、FloatingSurface、确认／语音面板、
 | 壁纸 | data-app-shell-page-surface 内 PageSurface 叶节点 | 继承边界和圆角，最多两层；叶节点无独立 data 属性，保留限定范围组件回退 |
 | 主内容与页框 | main-surface、main-content-layout 属性 | 布局层透明，目录正文增加阅读衬底 |
 | 图标轨道、应用顶栏 | sidebar rail、ApplicationMenuTopBar | 按实际图片裁切采样填色，不拼接固定宽高遮罩 |
-| 宽侧栏 | default aside 的原生导航标记；data-slate-sidebar-content 的 popover 背景 token | 真实图片裁切取色，普通／peek 按状态单层绘制；外层沿用模糊；设置及 Activity 排除，浮动壳保留原生归属 |
+| 宽侧栏 | 停靠 aside 内的 data-sidebar-navigation-root，浮动 aside 独立 | 按实际壁纸裁切取色，停靠和浮动各自绘制一层，排除设置和 Activity |
 | 导航文字 | ConversationSidebar / Navigation 范围 | 局部颜色变量随材质变化，不覆盖全局原生文字 |
 | 对话、dots | conversation 属性、embedded messaging | 风景队列与深色阅读色；原生消息气泡和操作语义保留 |
 | 输入框 | composer-surface-variant、composer-body | 使用原生绘制变量，首页 body 和对话 root 各自拥有表面 |

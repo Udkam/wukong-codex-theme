@@ -252,7 +252,7 @@ test('summary header fades match their card in both modes while preserving nativ
         assert.deepEqual(after[id].gradient, before[id].gradient, `${label}: ${id} native interpolation, stop positions and transparent end remain intact`);
         assert.deepEqual(after[id].paint.filter((_, index) => index !== 1), before[id].paint.filter((_, index) => index !== 1), `${label}: ${id} changes gradient colors only`);
       }
-      const expected = mode === 'dark' ? [64, 76, 88, 255] : [247, 249, 251, 255];
+      const expected = mode === 'dark' ? [31, 30, 26, 255] : [251, 246, 233, 255];
       for (const id of ['identity-header', ...fades]) {
         const rgba = await page.locator(`#${id}`).evaluate(element => {
           const style = getComputedStyle(element), canvas = document.createElement('canvas');

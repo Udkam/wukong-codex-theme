@@ -7,11 +7,11 @@ import { createRequire } from 'node:module';
 import { chromium } from '@playwright/test';
 import postcss from 'postcss';
 import { PNG } from 'pngjs';
-import { loadNativeBundle, nodes, ownNodes, prop, text, key, nativeFunction, nativeObject, presentationHarness } from './native-bundle-current-helper.mjs';
+import { loadNativeBundle, nodes, ownNodes, prop, text, key, nativeFunction, nativeObject, presentationHarness, callTarget } from './native-bundle-current-helper.mjs';
 import { loadQuotaNative } from './native-quota-current-helper.mjs';
 import { makeApplyExpression, makeStyleUpdateExpression } from '../runtime/injection-plan-v13.mjs';
 
-fs.mkdirSync(new URL('../artifacts/test-runs/native-boundary-20260920/',import.meta.url),{recursive:true});
+fs.mkdirSync(new URL('../work/native-boundary/',import.meta.url),{recursive:true});
 
 const theme = fs.readFileSync(new URL('../runtime/wukong-codex-theme-background-v13.css', import.meta.url), 'utf8');
 const require = createRequire(import.meta.url);
@@ -22,8 +22,12 @@ const loadNative = () => {
   const bundle = loadNativeBundle();
   const css = bundle.css();
   const family = name => { const match = css.match(new RegExp('\\.(' + name + '-[A-Za-z0-9_-]+)[\\[{,]')); assert.ok(match, 'Native CSS family missing: ' + name); return match[1]; };
-  const code = bundle.findModules(['data-code-block-source', 'data-markdown-copy']).find(record => record.source.includes('CodeSurface-'));
-  assert.ok(code, 'Native code block owner changed');
+  const codeStyles = bundle.findModules([family('CodeSurface'), family('StickyActionBar')]);
+  assert.equal(codeStyles.length, 1, 'Native code block style map changed');
+  const codeOwners = bundle.findModules(['data-code-block-source', 'data-markdown-copy', '"data-code-block"'])
+    .filter(record => Object.values(bundle.imports(record)).some(entry => entry.id === codeStyles[0].id));
+  assert.equal(codeOwners.length, 1, 'Native code block owner changed');
+  const [code] = codeOwners;
   const homePanels = bundle.findModules(['composer-home-top-menu', 'padded:!1']).flatMap(record => nodes(record.ast)
     .filter(node => node.type === 'CallExpression' && text(prop(node.arguments[1], 'className')) === 'composer-home-top-menu' &&
       node.arguments[0]?.type === 'MemberExpression').map(call => ({ record, call })));
@@ -37,9 +41,9 @@ const loadNative = () => {
   // Only the panel's pure width lookup is needed for the default variant. The
   // module also exports state hooks, which must not execute in this fixture.
   const widthCall = nodes(panelExpression).find(node => node.type === 'CallExpression' &&
-    node.callee.type === 'SequenceExpression' && key(node.callee.expressions.at(-1)?.property) === 'xk');
+    key(callTarget(node)?.property) === 'x' && node.arguments[0]?.type === 'Identifier');
   assert.ok(widthCall, 'Native suggestion panel width lookup changed');
-  const widthMember = widthCall.callee.expressions.at(-1), widthImport = bundle.imports(panelRecord)[widthMember.object.name];
+  const widthMember = callTarget(widthCall), widthImport = bundle.imports(panelRecord)[widthMember.object.name];
   const widthRecord = bundle.module(widthImport.id), widthExport = bundle.exports(widthRecord)[key(widthMember.property)];
   assert.ok(widthExport && !nodes(widthExport).some(node => node.type === 'CallExpression'), 'Native menu width must remain a pure lookup');
   const widthMapMember = nodes(widthExport).find(node => node.type === 'MemberExpression' && node.computed);
@@ -50,7 +54,7 @@ const loadNative = () => {
   }) };
   const topMenu = harness.load(panelRecord.id)[panelExport]({ padded: false, className: 'composer-home-top-menu' }).props.className;
   assert.ok(topMenu.split(/\s+/).includes('bg-surface-elevated-secondary'), 'Native home suggestion panel paint owner changed');
-  return { archive:bundle.archive, css, composerClasses:loadQuotaNative().composerClasses, topMenu, effortClass:family('ModelPickerTriggerEffortText'), codeSurfaceClass:family('CodeSurface'), stickyCodeBarClass:family('StickyActionBar'), codeBlockSource:code.source, codeBlockAST:code.ast };
+  return { archive:bundle.archive, css, composerClasses:loadQuotaNative().composerClasses, topMenu, effortClass:family('ModelPickerTriggerEffortText'), codeSurfaceClass:family('CodeSurface'), stickyCodeBarClass:family('StickyActionBar'), codeBlockSource:codeStyles[0].source, codeBlockAST:code.ast };
 };
 const native = loadNative();
 
@@ -63,10 +67,10 @@ test('light landing removes the veil while thread reading retains it', async () 
     const opacity=()=>page.locator('[data-forge-background-veil]').evaluate(e=>getComputedStyle(e).opacity);
     assert.equal(await opacity(),'0');
     await page.evaluate(()=>document.documentElement.dataset.forgeSurface='thread');
-    assert.equal(await opacity(),'0.2375');
+    assert.equal(await opacity(),'0.85');
     await page.evaluate(()=>document.documentElement.dataset.forgeNativeTheme='dark');
     assert.equal(await opacity(),'0.68');
-    assert.equal(await page.locator('[data-forge-background-veil]').evaluate(e=>getComputedStyle(e).backgroundImage),'linear-gradient(rgb(8, 16, 24), rgb(8, 16, 24))');
+    assert.equal(await page.locator('[data-forge-background-veil]').evaluate(e=>getComputedStyle(e).backgroundImage),'linear-gradient(rgb(13, 15, 14), rgb(13, 15, 14))');
     await page.evaluate(()=>document.documentElement.dataset.forgeSurface='landing');
     assert.equal(await opacity(),'0');
   } finally {await browser.close();}
@@ -136,7 +140,7 @@ test('adaptive shell samples only committed images and restores its variables', 
     assert.equal(await page.evaluate(()=>window.__wukongCodexThemeRuntimeV13.shellSampleCount),2);
     await page.evaluate(()=>window.__wukongCodexThemeRuntimeV13.dispose());
     assert.equal(await page.evaluate(()=>document.documentElement.style.getPropertyValue('--forge-shell-dark-alpha')),'');
-    fs.writeFileSync(new URL('../artifacts/test-runs/native-boundary-20260920/adaptive-shell.json',import.meta.url),JSON.stringify({white:before,black:after,extraSamplesOnRefreshOrThemeSwitch:0},null,2));
+    fs.writeFileSync(new URL('../work/native-boundary/adaptive-shell.json',import.meta.url),JSON.stringify({white:before,black:after,extraSamplesOnRefreshOrThemeSwitch:0},null,2));
   } finally {await browser.close();}
 });
 
@@ -155,7 +159,7 @@ test('shell tint bounds white and black wallpaper without changing native text',
       if(mode==='dark')assert.ok(Math.max(...rgb)<60);else assert.ok(Math.min(...rgb)>210);
       report.push({mode,wallpaper:mode==='dark'?'white':'black',background:rgb,text:before});
     }
-    fs.writeFileSync(new URL('../artifacts/test-runs/native-boundary-20260920/sidebar-extreme-backgrounds.json',import.meta.url),JSON.stringify(report,null,2));
+    fs.writeFileSync(new URL('../work/native-boundary/sidebar-extreme-backgrounds.json',import.meta.url),JSON.stringify(report,null,2));
   } finally {await browser.close();}
 });
 
@@ -181,7 +185,7 @@ test('sidebar refresh does not measure each native row or text range', async () 
     await page.evaluate(makeApplyExpression({styleSheet:theme,variables:':root{--forge-scene-count:1;--forge-battle-scenes:0;--forge-scenery-scenes:0}'}));
     const samples=await page.evaluate(()=>Array.from({length:5},()=>{window.measurements={element:0,range:0};const start=performance.now();window.__wukongCodexThemeRuntimeV13.refresh();return {...window.measurements,ms:performance.now()-start}}));
     for(const sample of samples){assert.equal(sample.range,0);assert.ok(sample.element<20);}
-    fs.writeFileSync(new URL('../artifacts/test-runs/native-boundary-20260920/sidebar-cost-after.json',import.meta.url),JSON.stringify(samples,null,2));
+    fs.writeFileSync(new URL('../work/native-boundary/sidebar-cost-after.json',import.meta.url),JSON.stringify(samples,null,2));
   } finally {await browser.close();}
 });
 
@@ -220,7 +224,7 @@ test('light thread veil brightens the image without column scrims or image filte
     // native geometry and absence of image filters are invariant here.
     assert.equal(await page.locator('[data-forge-active="true"] [data-forge-background-image]').evaluate(e=>getComputedStyle(e).filter),'none');
     assert.deepEqual((await geometry()).slice(2),before.slice(2));
-    const dir=new URL('../artifacts/test-runs/native-boundary-20260920/',import.meta.url);
+    const dir=new URL('../work/native-boundary/',import.meta.url);
     fs.mkdirSync(dir,{recursive:true});
     fs.writeFileSync(new URL('light-uniform-veil.json',dir),JSON.stringify({open,reading,navigation,imagePaint,veilOpacity:0,nativeGeometry:before,themedGeometryAfterResize:await geometry(),visualAcceptance:false},null,2),'utf8');
   } finally {await browser.close();}
@@ -322,7 +326,10 @@ test('active paint sheet preserves geometry and scopes ink to navigation and dar
     const conversation = s.split(',').every(selector => selector.includes('[data-forge-native-theme="dark"]') && /\[data-thread-find-target="conversation"\]|\.messaging-root\.messaging-embedded \.messages-scroll/.test(selector));
     if (conversation && ['--color-text-secondary','--color-text-tertiary'].includes(d.prop)) return;
     if (s.includes('[data-forge-native-theme="dark"]') && s.includes('[data-markdown-text-style="assistant-message"] a') && d.prop === 'color') return;
-    if (s === ':root.forge-ink-mountain .sidebar-navigation:is([class^="ConversationSidebar-"], [class*=" ConversationSidebar-"]) nav:is([class^="Navigation-"], [class*=" Navigation-"])' &&
+    if ((s.startsWith(':root.forge-ink-mountain [data-app-shell-frame][data-app-shell-application-menu-bar="true"] > .h-toolbar-sm[class~="bg-(--header-tint)"]') ||
+      s === ':root.forge-ink-mountain [data-sidebar-navigation-root][data-sidebar-flat] nav.sidebar-foreground [data-app-action-sidebar-section-heading]') &&
+      ['--color-text-secondary', '--color-text-tertiary'].includes(d.prop) && d.important) return;
+    if (s === ':root.forge-ink-mountain [data-sidebar-navigation-root].sidebar-navigation:not([data-activity-sidebar-host]) nav.sidebar-foreground' &&
         ['color','text-shadow','--color-text','--color-text-secondary','--color-text-secondary-solid','--color-text-tertiary','--color-background-primary-ghost-hover'].includes(d.prop)) return;
     if (s === ':root.forge-ink-mountain :has(> [data-mention-list-scroll-area])' &&
         ['color','--color-text','--color-codex-description','--color-text-tertiary'].includes(d.prop)) return;
@@ -384,7 +391,7 @@ test('current client CSS: native geometry/semantic colours, home paint boundarie
     for (const id of ['chat','work']) {
       assert.equal(after.find(x => x.id === id).bg, before.find(x => x.id === id).bg, `${id} layout root must not gain a rectangle`);
       const v = await page.locator(`#${id} > [data-composer-body]`).evaluate(e => ({bg:getComputedStyle(e).backgroundColor,image:getComputedStyle(e).backgroundImage}));
-      assert.match(v.bg, /64, 76, 88/);
+      assert.match(v.bg, /31, 30, 26/);
       assert.match(v.image, /linear-gradient/);
     }
     // The original preview remains unchanged until it has the current native
@@ -455,7 +462,7 @@ test('current client CSS: native geometry/semantic colours, home paint boundarie
       const painted=await read();
       base.forEach((value,i)=>{for(const key of ['color','radius','corner','rect'])assert.deepEqual(painted[i][key],value[key],`${width}px ${value.id||value.tag} ${key}`);});
     }
-    const dir = new URL('../artifacts/test-runs/native-boundary-20260920/', import.meta.url);
+    const dir = new URL('../work/native-boundary/', import.meta.url);
     fs.mkdirSync(dir,{recursive:true});
     fs.writeFileSync(new URL('native-component-comparison.json',dir),JSON.stringify({source:native.archive,checked:before.length,before,after,modeComparisons,responsiveWidths:[640,1100]},null,2),'utf8');
     await page.screenshot({path:fileURLToPath(new URL('native-component-fixture.png',dir))});
@@ -471,7 +478,8 @@ test('native Markdown code cards keep text and geometry while unifying toolbar p
   assert.ok(native.stickyCodeBarClass, 'native sticky code toolbar drifted; re-audit its paint owner');
   for (const contract of [native.codeSurfaceClass, native.stickyCodeBarClass]) assert.ok(native.codeBlockSource.includes(contract), 'Current renderer must own native class ' + contract);
   const objects = nodes(native.codeBlockAST).filter(node => node.type === 'ObjectExpression');
-  assert.ok(objects.some(node => prop(node,'data-code-block') && text(prop(node,'data-markdown-copy')) === 'code-block'), 'Code card semantic owner changed');
+  assert.ok(objects.some(node => prop(node,'data-code-block') && prop(node,'data-markdown-copy') && prop(node,'data-markdown-copy-text')) &&
+    objects.some(node => prop(node,'data-code-block-source') && text(prop(node,'data-markdown-copy')) === 'code-block'), 'Code card semantic owner changed');
   assert.ok(objects.some(node => prop(node,'data-code-block-source')), 'Source content hook changed');
   assert.ok(objects.some(node => text(prop(node,'data-markdown-copy')) === 'exclude'), 'Toolbar copy-exclusion hook changed');
   const browser = await chromium.launch({headless:true});
@@ -590,6 +598,12 @@ const loadSidebarRowNative = () => {
   assert.equal(pressMember.type, 'MemberExpression');
   assert.ok(bundle.imports(rowRecord)[pressMember.object.name]);
   const harness = presentationHarness(bundle);
+  // The current Rspack row passes its conditional classes as an object.
+  // Preserve the same truthy keys as the native class-name helper.
+  const join = harness.modules.on57.A;
+  harness.modules.on57.A = (...values) => join(...values.map(value =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.keys(value).filter(key => value[key]) : value));
   const renderRow = harness.compile(rowFunction, { [pressMember.object.name]: { [key(pressMember.property)]: () => ({}) } });
   const hoverClass = 'bg-secondary-ghost-hover';
   const selectClass = 'data-[app-action-sidebar-thread-selected=true]:' + hoverClass;
@@ -610,17 +624,20 @@ const loadSidebarRowNative = () => {
   assert.ok(folderRecord && Object.values(bundle.imports(folderRecord)).some(ref => ref.id === rowRecord.id), 'Project row must use the same native interaction renderer');
   const css = bundle.css();
   assert.ok(css.includes('.sidebar-item{border-radius:var(--radius-lg);corner-shape:var(--codex-corner-shape)}'));
-  assert.ok(rowFunction.source.includes('hover:' + hoverClass), 'Native row hover utility changed');
+  assert.ok(rowFunction.source.includes('browser:hover:' + hoverClass), 'Native browser row hover utility changed');
+  assert.ok(renderRow({ isHighlighted: true }).props.className.split(' ').includes(hoverClass),
+    'Native desktop row highlight uses the same secondary utility');
   assert.ok(rowFunction.source.includes('has-[[aria-haspopup=menu][aria-expanded=true]]:' + hoverClass), 'Native expanded menu utility changed');
   assert.ok(css.includes('.' + hoverClass + '{background-color:var(--color-background-secondary-ghost-hover)'));
   assert.ok(rowFunction.source.includes('bg-text-accent/10 ring-2 ring-inset ring-ring'), 'Native drop target fill and ring changed');
   assert.ok(rowFunction.source.includes('"aria-current":'));
-  const navRecords = bundle.findModules(['data-sidebar-navigation-root', 'data-slate-sidebar-content']);
-  const newChatRecords = bundle.findModules(['sidebarElectron.newThread', 'sidebar-new-chat']);
+  const navRecords = bundle.findModules(['data-sidebar-navigation-root', 'data-sidebar-flat']);
+  const newChatRecords = bundle.findModules(['sidebarElectron.newThread', 'sidebar-new-chat'])
+    .filter(record => Object.values(bundle.imports(navRecords[0])).some(entry => entry.id === record.id));
   assert.equal(navRecords.length, 1, 'Native sidebar navigation owner changed');
   assert.equal(newChatRecords.length, 1, 'Native New Chat renderer changed');
   const [navRecord] = navRecords, [newChatRecord] = newChatRecords;
-  const navOwner = nativeFunction(navRecord, '"data-sidebar-navigation-root"');
+  const navOwner = nativeFunction(navRecord, 'overflow-hidden sidebar-navigation');
   const newChat = nativeFunction(newChatRecord, 'sidebarElectron.newThread');
   const itemCall = newChat.nodes.find(node => node.type === 'CallExpression' &&
     text(prop(node.arguments[1], 'animatedIcon')) === 'sidebar-new-chat');
@@ -642,14 +659,23 @@ const loadSidebarRowNative = () => {
     }
   }
   assert.ok(reachable.has(newChat.ast.id.name), 'The sidebar navigation owner must render New Chat through its exported children');
-  const itemImport = bundle.imports(newChatRecord)[itemCall?.arguments[0].object.name];
-  assert.ok(itemImport, 'New Chat must still use the shared navigation item');
-  const itemRecord = bundle.module(itemImport.id), itemExport = bundle.exports(itemRecord)[key(itemCall.arguments[0].property)];
-  const itemClasses = nodes(itemExport).map(text);
-  const navClass = navOwner.nodes.map(text).find(value => /^Navigation-\S+$/.test(value));
+  const wrapper = local.get(itemCall?.arguments[0].name);
+  const items = ownNodes(wrapper).filter(n => n.type === 'CallExpression' && n.arguments[0]?.type === 'MemberExpression' &&
+    n.arguments[1]?.type === 'ObjectExpression' && n.arguments[1].properties.some(p => p.type === 'SpreadElement'));
+  assert.equal(items.length, 2, 'Labelled and icon-only New Chat must use the shared navigation item');
+  const itemImport = bundle.imports(newChatRecord)[items[0].arguments[0].object.name];
+  const itemRecord = bundle.module(itemImport.id), itemExport = bundle.exports(itemRecord)[key(items[0].arguments[0].property)];
+  const styleOwners = bundle.findModules(['hover:before:bg-secondary-ghost-hover', 'sidebar-item relative shrink-0']);
+  assert.equal(styleOwners.length, 1, 'Native navigation class helper changed');
+  const itemImports = bundle.imports(itemRecord);
+  const shared = ownNodes(itemRecord.ast).find(n => n.type === 'FunctionDeclaration' && n.id.name === itemExport.name);
+  assert.ok(nodes(shared).some(n => n.type === 'CallExpression' &&
+    itemImports[callTarget(n)?.object?.name]?.id === styleOwners[0].id), 'Navigation uses the shared style helper');
+  const itemClasses = nodes(styleOwners[0].ast).map(text);
+  const navClass = ownNodes(navRecord.ast).map(node => text(node.init)).find(value => /^Navigation-\S+$/.test(value));
   const navItem = itemClasses.find(value => value.startsWith('sidebar-item relative shrink-0'));
-  const navElementHover = itemClasses.find(value => value.startsWith('hover:bg-secondary-ghost-hover '));
-  const navPseudoHover = itemClasses.find(value => value.startsWith('hover:before:bg-secondary-ghost-hover '));
+  const navElementHover = itemClasses.find(value => value.startsWith('browser:hover:bg-secondary-ghost-hover '));
+  const navPseudoHover = itemClasses.find(value => value.startsWith('browser:hover:before:bg-secondary-ghost-hover '));
   const navPseudoBase = itemClasses.find(value => value.includes('before:pointer-events-none before:absolute before:inset-0'));
   assert.ok(navClass && navItem && navElementHover && navPseudoHover && navPseudoBase,
     'Native shared navigation item paint ownership changed');
@@ -683,10 +709,10 @@ const sidebarFixture = (native, mode, width) => {
       children: child('span', { className: 'ps-8 truncate', children: active ? '当前示例聊天' : selected ? '已多选的示例聊天' : '未选中的示例聊天' }) }),
       child('button', { id: id + '-menu', 'aria-haspopup': 'menu', 'aria-expanded': 'false', className: 'px-1', children: '⋯' })] })]
   });
-  return '<!doctype html><html class="electron-' + mode + '" data-theme="' + mode + '" style="color-scheme:' + mode + '"><head><style>' + native.css + '</style><style>' +
+  return '<!doctype html><html class="electron-' + mode + '" data-codex-window-type="electron" data-theme="' + mode + '" style="color-scheme:' + mode + '"><head><style>' + native.css + '</style><style>' +
     'body{margin:0;min-height:650px;background:' + (mode === 'dark' ? '#29333a' : '#e4e9e7') + '}#selection-sidebar{position:absolute;left:16px;top:16px;width:' + width + 'px;height:600px}.sidebar-navigation{height:100%}#outside{position:absolute;left:460px;top:16px;width:260px}#activity{margin-top:18px}.fixture-heading{padding:8px;font-size:11px;opacity:.7}#selection-sidebar nav{padding:8px}button{cursor:pointer}</style></head><body><div id="root">' +
-    '<aside id="selection-sidebar" class="app-shell-left-panel" data-app-shell-left-panel-appearance="default"><div class="sidebar-navigation">' +
-    '<nav class="' + native.navClass + '"><p class="fixture-heading">原生行展示夹具 · 非实机</p>' +
+    '<aside id="selection-sidebar" class="app-shell-left-panel"><div class="sidebar-navigation" data-sidebar-navigation-root="true" data-sidebar-flat="true">' +
+    '<nav class="sidebar-foreground ' + native.navClass + '"><p class="fixture-heading">原生行展示夹具 · 非实机</p>' +
     '<button id="new-chat" class="' + native.navItem + ' ' + native.navElementHover + ' w-full px-2 py-1.5">新聊天</button>' +
     '<button id="nav-destination" class="' + native.navItem + ' ' + native.navPseudoBase + ' ' + native.navPseudoHover + ' w-full px-2 py-1.5">导航示例</button>' +
     html(project('project', true)) + html(thread('active', { active: true, selected: true })) + html(thread('inactive')) + html(thread('selected', { selected: true })) + html(project('inactive-project', false)) + html(thread('drop', { active: true, selected: true, drop: true })) + html(thread('file-drop', { active: true, selected: true, fileDrop: true })) +
@@ -695,9 +721,10 @@ const sidebarFixture = (native, mode, width) => {
 };
 
 test('current native sidebar distinguishes the current chat, multi-selection and project hover without changing native interactions', async () => {
-  const native = loadSidebarRowNative(), browser = await chromium.launch({ headless: true });
+  const native = loadSidebarRowNative();
   const old = postcss.parse(theme); let removed = 0;
-  old.walkRules(rule => { if (rule.selector.includes('.sidebar-navigation:not([data-activity-sidebar-host])')) { rule.remove(); removed++; } });
+  old.walkRules(rule => { if (rule.selector.includes('.sidebar-navigation:not([data-activity-sidebar-host])') &&
+    rule.selector.includes('[data-app-action-sidebar-thread-row]')) { rule.remove(); removed++; } });
   assert.equal(removed, 3, 'The shared-native-paint control must remove only the three sidebar row mappings');
   const previousTheme = old.toString(), report = [];
   const primaryOnly = postcss.parse(theme);
@@ -710,13 +737,16 @@ test('current native sidebar distinguishes the current chat, multi-selection and
     position: s.backgroundPosition, shadow: s.boxShadow, outline: s.outline, pointer: s.pointerEvents }; });
   const focus = async page => {
     await page.locator('#active-menu').focus(); await page.keyboard.press('Shift+Tab');
-    return page.locator('#active-link').evaluate(e => { const s = getComputedStyle(e, '::before'); return { focused: document.activeElement === e, visible: e.matches(':focus-visible'), outline: s.outline, pointer: s.pointerEvents, position: s.position, inset: s.inset }; });
+    return page.locator('#active-link').evaluate(e => { const s = getComputedStyle(e, '::before'); return { focused: document.activeElement === e, visible: e.matches(':focus-visible'), outline: s.outlineStyle === 'none' ? 'none' : s.outline, pointer: s.pointerEvents, position: s.position, inset: s.inset }; });
   };
-  const navigationHover = async page => {
+  const navigationOpen = async page => {
     const observations = [];
     for (const [id, pseudo] of [['new-chat', null], ['nav-destination', '::before']]) {
       const item = page.locator('#' + id);
+      // The desktop navigation item now paints via data-state. Its
+      // hover utility is restricted to browser windows.
       await item.hover();
+      await item.evaluate(e => e.dataset.state = 'open');
       observations.push(await item.evaluate((element, selector) => {
         const probe = document.createElement('span');
         probe.style.backgroundColor = 'var(--forge-nav-hover)';
@@ -726,6 +756,7 @@ test('current native sidebar distinguishes the current chat, multi-selection and
         probe.remove();
         return result;
       }, pseudo));
+      await item.evaluate(e => e.removeAttribute('data-state'));
     }
     await page.mouse.move(770, 620);
     return observations;
@@ -735,9 +766,11 @@ test('current native sidebar distinguishes the current chat, multi-selection and
     for (const id of ['inactive-project', 'inactive']) {
       const row = page.locator('#' + id);
       const menu = row.locator('button[aria-haspopup="menu"]');
+      await page.evaluate(() => document.documentElement.dataset.codexWindowType = 'browser');
       await row.hover();
       const hover = (await paint(page, id)).background;
       await page.mouse.move(770, 620);
+      await page.evaluate(() => document.documentElement.dataset.codexWindowType = 'electron');
       const idle = (await paint(page, id)).background;
       await menu.evaluate(button => button.setAttribute('aria-expanded', 'true'));
       const menuOpen = (await paint(page, id)).background;
@@ -763,6 +796,7 @@ test('current native sidebar distinguishes the current chat, multi-selection and
     }
     return observations;
   };
+  const browser = await chromium.launch({ headless: true });
   try {
     for (const mode of ['dark', 'light']) for (const width of [300, 380]) {
       const page = await browser.newPage({ viewport: { width: 800, height: 650 }, colorScheme: mode });
@@ -780,15 +814,15 @@ test('current native sidebar distinguishes the current chat, multi-selection and
         assert.equal(previous.active.background, previous.selected.background, 'The native ghost token also fills multi-selected rows');
         assert.equal(previous.active.shadow, previous.selected.shadow, 'The native rows lack a distinct current-chat edge');
         await sheet.evaluate((e, css) => e.textContent = css, primaryOnly.toString());
-        const oldNavigation = await navigationHover(page);
-        for (const item of oldNavigation) assert.notEqual(item.hover, item.expected, 'Primary alone misses general navigation hover');
+        const oldNavigation = await navigationOpen(page);
+        for (const item of oldNavigation) assert.notEqual(item.hover, item.expected, 'Primary alone misses general navigation open state');
         const previousFeedback = await feedback(page);
         for (const row of previousFeedback) {
           assert.notEqual(row.hover, row.expected, 'The primary-only theme reproduces the missed secondary hover and expanded-menu paint');
         }
         await page.locator('#theme-under-test').evaluate((e, css) => e.textContent = css, theme);
-        const newNavigation = await navigationHover(page);
-        for (const item of newNavigation) assert.equal(item.hover, item.expected, 'Both native navigation hover carriers use theme paint');
+        const newNavigation = await navigationOpen(page);
+        for (const item of newNavigation) assert.equal(item.hover, item.expected, 'Both native navigation open states use theme paint');
         const currentFeedback = await feedback(page);
         for (const row of currentFeedback) {
           assert.equal(row.hover, row.expected, 'The current theme restores the intended hover and expanded-menu paint');
@@ -832,9 +866,9 @@ test('current native sidebar distinguishes the current chat, multi-selection and
         await page.locator('#theme-under-test').evaluate((e, css) => e.textContent = css, theme);
         await page.emulateMedia({ forcedColors: 'active' });
         const forced = { active: await paint(page, 'active'), selected: await paint(page, 'selected') };
-        const forcedNavigation = await navigationHover(page);
+        const forcedNavigation = await navigationOpen(page);
         await page.locator('#theme-under-test').evaluate((e, css) => e.textContent = css, primaryOnly.toString());
-        assert.deepEqual(await navigationHover(page), forcedNavigation, 'Forced-colors retains native navigation hover');
+        assert.deepEqual(await navigationOpen(page), forcedNavigation, 'Forced-colors retains native navigation states');
         await page.locator('#theme-under-test').evaluate((e, css) => e.textContent = css, previousTheme);
         assert.deepEqual(forced, { active: await paint(page, 'active'), selected: await paint(page, 'selected') }, 'Forced-colors retains native selection paint');
         report.push({ mode, width, previous, current, previousFeedback, currentFeedback, oldNavigation, newNavigation, geometryPreserved: true, nativeFocusPreserved: true, nativeDropPreserved: true, forcedColorsPreserved: true, rtlPaintPreserved: true });
@@ -842,7 +876,7 @@ test('current native sidebar distinguishes the current chat, multi-selection and
     }
     const reportFile = process.env.WUKONG_SIDEBAR_PREVIEW_DIRECTORY
       ? path.join(process.env.WUKONG_SIDEBAR_PREVIEW_DIRECTORY, 'sidebar-selection.json')
-      : new URL('../artifacts/test-runs/native-boundary-20260920/sidebar-selection.json', import.meta.url);
+      : new URL('../work/native-boundary/sidebar-selection.json', import.meta.url);
     fs.writeFileSync(reportFile, JSON.stringify(report, null, 2), 'utf8');
   } finally { await browser.close(); }
 });

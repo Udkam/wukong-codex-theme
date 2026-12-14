@@ -1,4 +1,4 @@
-/* Native paint boundary, audited against desktop 26.1117.4957.0.
+/* Native paint boundary, audited against desktop 26.1212.2500.0.
  * Native fonts and layout are retained. The standalone Recovery banner in the
  * default multiline composer follows its native composer contour tokens.
  * Navigation uses a translucent reading surface matched to the native theme.
@@ -240,6 +240,16 @@
 ):not([data-composer-drag-active]) {
   --composer-layout-surface-backdrop-filter: none !important;
 }
+/* Dots overlays its own scrolling conversation without the thread backdrop
+ * marker. Its native input uses a solid, non-sampling paint surface. */
+:root.forge-ink-mountain #root .messaging-root.messaging-embedded .composer-wrap :is(
+  [data-composer-surface-variant="default"],
+  [data-composer-surface-variant="opaque"],
+  [data-composer-surface-variant="secondary"]
+):not([data-composer-drag-active]) {
+  --composer-layout-surface-background: rgb(from var(--forge-glass-fill) r g b / 1) !important;
+  --composer-layout-surface-backdrop-filter: none !important;
+}
 /* ComposerSurface owns native fill, shadow and rounding. Current home roots
  * no longer expose utility-bar-variant, and a hosted body can have one native
  * relative transport wrapper. Keep that layout frame free of surface paint. */
@@ -403,59 +413,28 @@
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
-/* The current activity section mounts inside shared conversation navigation,
- * including the optional slate wrapper. Leave both owners on native paint. */
-:root.forge-ink-mountain aside.app-shell-left-panel[data-app-shell-left-panel-appearance="default"] .sidebar-navigation:not(.sidebar-navigation .sidebar-navigation):not(
-  [data-activity-sidebar-host],
-  :is([data-sidebar-navigation-root], [data-slate-sidebar-content]):has(section.font-openai-sans[aria-label])
-) {
+/* The flat Windows sidebar no longer has an appearance attribute. Only its
+ * outer navigation paints. The floating aside already owns a separate surface. */
+:root.forge-ink-mountain aside.app-shell-left-panel:is([data-app-shell-left-panel-appearance="default"], :not([data-app-shell-left-panel-appearance]))
+  .sidebar-navigation:not(.sidebar-navigation .sidebar-navigation):not(
+    [data-activity-sidebar-host], [data-sidebar-navigation-root]:has(section.font-openai-sans[aria-label])
+  ) {
   background-color: var(--forge-navigation-fill) !important;
   background-image: none !important;
   backdrop-filter: var(--forge-navigation-filter) !important;
   -webkit-backdrop-filter: var(--forge-navigation-filter) !important;
 }
-/* Peek navigation now paints on its own nested wrapper. Map only the native
- * popover background carrier; the shared parent already supplies its blur. */
-:root.forge-ink-mountain [data-slate-sidebar-content].sidebar-navigation[class~="bg-(--app-shell-sidebar-popover-background)"]:not(
-  [data-activity-sidebar-host],
-  :has(section.font-openai-sans[aria-label])
-) {
-  background-color: var(--forge-navigation-fill) !important;
-  background-image: none !important;
-}
-/* Follow the committed wallpaper palette only on native conversation owners.
- * Settings/catalog keep the shared navigation material. Peek paints on its
- * inner popover carrier while the outer owner supplies the existing blur. */
 @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
-  :root.forge-ink-mountain[data-forge-scene] aside.app-shell-left-panel[data-app-shell-left-panel-appearance="default"]
-    .sidebar-navigation:is([data-sidebar-navigation-root], [data-slate-sidebar-content]):not(.sidebar-navigation .sidebar-navigation):not(
-      [data-activity-sidebar-host],
-      :has(section.font-openai-sans[aria-label]),
-      :has([data-settings-nav-scroll-container])
-    ),
-  :root.forge-ink-mountain[data-forge-scene]
-    [data-slate-sidebar-content].sidebar-navigation[class~="bg-(--app-shell-sidebar-popover-background)"]:not(
-      [hidden], .hidden, .invisible, [hidden] *, .hidden *, .invisible *
-    ):not(
-      [data-activity-sidebar-host],
-      :has(section.font-openai-sans[aria-label]),
-      :has([data-settings-nav-scroll-container])
+  :root.forge-ink-mountain[data-forge-scene] aside.app-shell-left-panel:is([data-app-shell-left-panel-appearance="default"], :not([data-app-shell-left-panel-appearance]))
+    [data-sidebar-navigation-root].sidebar-navigation:not(.sidebar-navigation .sidebar-navigation):not(
+      [data-activity-sidebar-host], :has(section.font-openai-sans[aria-label], [data-settings-nav-scroll-container])
     ) {
     background-color: var(--forge-conversation-fill) !important;
     background-image: var(--forge-conversation-shade) !important;
   }
-  /* Inert/collapsed peek content still paints during native exit motion. */
-  :root.forge-ink-mountain[data-forge-scene] aside.app-shell-left-panel[data-app-shell-left-panel-appearance="default"]
-    [data-sidebar-navigation-root].sidebar-navigation:not(.sidebar-navigation .sidebar-navigation):not([data-activity-sidebar-host]):has(
-      [data-slate-sidebar-content].sidebar-navigation[class~="bg-(--app-shell-sidebar-popover-background)"]:not(
-        [hidden], .hidden, .invisible, [hidden] *, .hidden *, .invisible *
-      )
-    ):not(:has(section.font-openai-sans[aria-label], [data-settings-nav-scroll-container])) {
-    background-color: transparent !important;
-    background-image: none !important;
-  }
 }
-:root.forge-ink-mountain .sidebar-navigation:is([class^="ConversationSidebar-"], [class*=" ConversationSidebar-"]) nav:is([class^="Navigation-"], [class*=" Navigation-"]) {
+/* The app's sidebar-foreground class resets its own text tokens. */
+:root.forge-ink-mountain [data-sidebar-navigation-root].sidebar-navigation:not([data-activity-sidebar-host]) nav.sidebar-foreground {
   --color-text: var(--forge-nav-ink) !important;
   --color-text-secondary: var(--forge-nav-muted) !important;
   --color-text-secondary-solid: var(--forge-nav-muted) !important;
@@ -464,8 +443,7 @@
   color: var(--forge-nav-ink) !important;
   text-shadow: var(--forge-nav-shadow);
 }
-/* Current chat and multi-selection share a cool tint. An inset edge identifies
- * the current chat without taking space or using the link's focus/hitbox layer.
+/* Use an inset outline to distinguish the current chat from a selection.
  * Native drop rows keep their own paint and ring.
  */
 @media (forced-colors: none) {
@@ -473,7 +451,9 @@
  * Scope the secondary token to those owners so native drag feedback survives. */
 :root.forge-ink-mountain .sidebar-navigation nav:is([class^="Navigation-"], [class*=" Navigation-"]) .sidebar-item:is(
   [class~="hover:bg-secondary-ghost-hover"],
-  [class~="hover:before:bg-secondary-ghost-hover"]
+  [class~="hover:before:bg-secondary-ghost-hover"],
+  [class~="data-[state=open]:bg-secondary-ghost-hover"],
+  [class~="data-[state=open]:before:bg-secondary-ghost-hover"]
 ):not([data-app-action-sidebar-project-row], [data-app-action-sidebar-thread-row], [data-file-drop-active="true"], [class~="bg-text-info/10"], [class~="bg-text-accent/10"], [data-activity-sidebar-host] *) {
   --color-background-secondary-ghost-hover: var(--forge-nav-hover) !important;
 }
@@ -497,11 +477,18 @@
   box-shadow: inset 0 0 0 1px var(--forge-nav-current-edge) !important;
 }
 }
-:root.forge-ink-mountain :is([class^="ApplicationMenuTopBar-"], [class*=" ApplicationMenuTopBar-"]) {
-  background-color: var(--forge-shell-fill) !important;
-  background-image: none !important;
-  backdrop-filter: var(--forge-shell-filter) !important;
-  -webkit-backdrop-filter: var(--forge-shell-filter) !important;
+/* The Windows application menu is a direct sibling of the workspace.
+ * Never paint the identically tinted strip inside a floating sidebar. */
+@media (forced-colors: none) {
+  :root.forge-ink-mountain [data-app-shell-frame][data-app-shell-application-menu-bar="true"] > .h-toolbar-sm[class~="bg-(--header-tint)"],
+  :root.forge-ink-mountain :is([class^="ApplicationMenuTopBar-"], [class*=" ApplicationMenuTopBar-"]) {
+    background-color: var(--forge-shell-fill) !important;
+    background-image: none !important;
+    backdrop-filter: var(--forge-shell-filter) !important;
+    -webkit-backdrop-filter: var(--forge-shell-filter) !important;
+    --color-text-tertiary: var(--forge-nav-muted) !important;
+    --color-text-secondary: var(--forge-nav-ink) !important;
+  }
 }
 :root.forge-ink-mountain :is(
   [class~="electron:bg-surface"]:has([class~="group/settings"]),
@@ -858,11 +845,11 @@
   opacity: max(var(--forge-reading-min-opacity), var(--forge-layer-thread-veil, .25));
 }
 
-/* Light reading uses a white veil with per-scene strength, never the dark
- * gradient. Snow .48 -> .18; sunset .42 -> .195; ravine .28 -> .23. */
+/* Fixed battle art can include black ink under any line of a light thread.
+ * Keep paper dense enough to read on the darkest manual selection too. */
 :root.forge-ink-mountain[data-forge-native-theme="light"][data-forge-surface="thread"] [data-forge-background-veil] {
   background-image: linear-gradient(#fff, #fff) !important;
-  opacity: clamp(.10, calc(.30 - var(--forge-layer-thread-veil, .25) * .25), .25);
+  opacity: clamp(.74, calc(.90 - var(--forge-layer-thread-veil, .25) * .2), .87);
 }
 
 /* Settings retains the current surface's veil, including the light-mode veil.

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import postcss from 'postcss';
-import { loadNativeBundle, key, text, prop, nodes, ownNodes, nativeFunction } from './native-bundle-current-helper.mjs';
+import { dotsHeaderPaintClass, loadNativeBundle, key, text, prop, nodes, ownNodes, nativeFunction } from './native-bundle-current-helper.mjs';
 import { loadNativeShell } from './native-shell-current-helper.mjs';
 const provenance = JSON.parse(fs.readFileSync(
   new URL('../docs/native-asar-provenance.json', import.meta.url),
@@ -74,7 +74,7 @@ test('installed renderer ASAR remains the authoritative native geometry contract
   // The installed client now splits Rspack modules across numbered chunks.
   // Select actual interface-bearing CSS, retaining its native layer prelude.
   const cssAssets = new Set(['--composer-layout-surface-background',
-    '--app-shell-navigation-rail-width', '[data-sticky]:before']
+    '--sidebar-navigation-header-gap', '[data-sticky]:before']
     .flatMap(token => bundle.stylesheetAssets([token])));
   const css = [bundle.layerOrder, ...bundle.baseStylesheets().map(asset => bundle.read(asset)),
     ...[...cssAssets].map(asset => bundle.read(asset))].join('\n');
@@ -84,7 +84,7 @@ test('installed renderer ASAR remains the authoritative native geometry contract
     '--sidebar-row-label-inset:', '--radius-token-composer-single-line:',
     '--composer-layout-surface-background', '--composer-layout-surface-backdrop-filter',
     'data-composer-surface-variant', '.ComposerLayoutRoot-', '.ComposerLayoutBody-',
-    '--app-shell-navigation-rail-width',
+    '--sidebar-navigation-header-gap:',
     '[data-sticky]:before', '.sidebar-navigation{']) {
     assert.ok(css.includes(token), 'native CSS contract drift: '+token);
   }
@@ -108,63 +108,8 @@ test('installed renderer ASAR remains the authoritative native geometry contract
 });
 
 test('native Dots header exposes an empty decorative anchor surface separate from controls', () => {
-  const headers = bundle.findModules(['--orbit-messaging-header-']);
-  const drift = 'native Dots header contract drifted; re-audit its anchor, portal and paint ownership';
-  assert.equal(headers.length, 1, drift);
-  const header = headers[0];
-
-  // Use the parser already supplied by Vite to inspect actual JSX calls. This
-  // survives minified variable names and property ordering; a hand-written DOM
-  // fixture alone cannot detect a native background/floating-header variant.
-  const headerNodes = nodes(header.ast);
-  const anchors = new Set(headerNodes.filter(node => node.type === 'VariableDeclarator' &&
-    text(node.init).startsWith('--orbit-messaging-header-')).map(node => node.id.name));
-  assert.ok(anchors.size, drift);
-  const jsxCalls = headerNodes.filter(node => node.type === 'CallExpression' &&
-    ['jsx', 'jsxs'].includes(key(node.callee.expressions?.at(-1)?.property)) && node.arguments[1]?.type === 'ObjectExpression');
-  const resolveLocal = (props, expression, isMatch) => {
-    if (!expression) return;
-    const scope = ownNodes(nativeFunction(header, props.start).ast);
-    const follow = (value, seen) => {
-      if (isMatch(value)) return [value];
-      if (value?.type === 'ConditionalExpression') {
-        return [...follow(value.consequent, seen), ...follow(value.alternate, seen)];
-      }
-      if (value?.type !== 'Identifier' || seen.has(value.name)) return [];
-      const visited = new Set([...seen, value.name]);
-      return scope.flatMap(node => {
-        if (node.type === 'VariableDeclarator' && node.id.name === value.name) return follow(node.init, visited);
-        if (node.type === 'AssignmentExpression' && node.left.type === 'Identifier' &&
-          node.left.name === value.name) return follow(node.right, visited);
-        return [];
-      });
-    };
-    const matches = [...new Set(follow(expression, new Set()))];
-    assert.ok(matches.length <= 1, `${drift}: ambiguous memoized header value`);
-    return matches[0];
-  };
-  const anchored = jsxCalls.filter(call => {
-    const props = call.arguments[1];
-    return resolveLocal(props, prop(props, 'style'), value => anchors.has(prop(value, 'positionAnchor')?.name));
-  });
-  const isTrue = node => node?.type === 'Literal' && node.value === true ||
-    node?.type === 'UnaryExpression' && node.operator === '!' && node.argument?.value === 0;
-  const decorative = anchored.filter(call => text(call.arguments[0]) === 'div').map(call => call.arguments[1])
-    .filter(props => isTrue(prop(props, 'aria-hidden')) &&
-    !prop(props, 'children'));
-  assert.equal(decorative.length, 1, drift);
-  assert.ok(anchored.some(call => prop(call.arguments[1], 'children')), `${drift}: interactive header siblings missing`);
-  assert.ok(headerNodes.some(node => text(node) === '[data-app-shell-main-pane]') &&
-    headerNodes.some(node => node.type === 'MemberExpression' && key(node.property) === 'createPortal'),
-    `${drift}: header decoration may leave the messaging-root subtree`);
-
-  const [props] = decorative;
-  const classCall = resolveLocal(props, prop(props, 'className'), value => value?.type === 'CallExpression' &&
-    value.arguments.some(argument => text(argument).split(/\s+/).includes('pointer-events-none')));
-  assert.ok(classCall, `${drift}: decoration must remain pointer-inert`);
-  const utility = classCall.arguments.flatMap(argument => text(argument).split(/\s+/))
-    .find(name => name.startsWith('bg-[image:var(--app-shell-content-fade,'));
-  assert.ok(utility, `${drift}: empty anchor surface no longer owns the native gradient`);
+  const drift = 'native Dots header contract drifted';
+  const utility = dotsHeaderPaintClass(bundle);
   const cssSelector = `.${utility.replace(/[^\w-]/g, character => `\\${character}`)}`;
   const nativeRules = bundle.stylesheetAssets([cssSelector]).flatMap(asset => {
     const matches = [];

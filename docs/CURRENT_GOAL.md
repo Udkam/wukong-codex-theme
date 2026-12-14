@@ -1,7 +1,5 @@
 # 当前目标与发行状态
 
-2026-12-12，**v0.18.19** 已发布为 GitHub 最新正式版，发行提交为 `5325248`，运行时 **v137-thread-footer-column**。适配 Windows Store Codex **26.1209.2770.0**，修复更新后丢失的主题注入通道和普通对话底部黑条。用户已实机确认主题、输入框圆角和底部正常。
+2026-12-15，**v0.18.20** 适配 Windows Store Codex **26.1212.2500.0**，运行时为 **v139-fixed-scene**。保留玻璃外观，恢复侧栏与应用菜单的底色，调整 Dots 输入框，并将默认行为改为固定壁纸。
 
-Windows ZIP 共 38 项，压缩完整性检查通过。远端标签与发行提交一致，两个公开下载链接均可访问，GitHub 记录的文件大小与 SHA-256 均与本地一致。详细检查见 [验证记录](VALIDATION.md)。
-
-[v0.18.19 发行说明](RELEASE_0.18.19.md) · [组件预览](previews/README.md) · [v0.18.18 历史发行说明](RELEASE_0.18.18.md)
+[GitHub 发行页](https://github.com/Udkam/wukong-codex-theme/releases/tag/v0.18.20) · [v0.18.20 发行说明](RELEASE_0.18.20.md) · [组件预览](previews/README.md) · [验证记录](VALIDATION.md) · [v0.18.19 历史发行说明](RELEASE_0.18.19.md)

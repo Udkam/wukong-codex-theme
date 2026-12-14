@@ -6,6 +6,8 @@ import { parseAst } from 'rollup/parseAst';
 
 const require = createRequire(import.meta.url);
 export const key = node => node?.name ?? node?.value;
+// Rspack emits both ns.fn() and (0, ns.fn)() for presentation helpers.
+export const callTarget = call => call?.callee?.type === 'SequenceExpression' ? call.callee.expressions.at(-1) : call?.callee;
 export const text = node => node?.type === 'Literal' ? String(node.value)
   : node?.type === 'TemplateLiteral' ? node.quasis.map(part => part.value.cooked).join(' ') : '';
 export const prop = (node, name) => node?.type === 'ObjectExpression'
@@ -50,6 +52,67 @@ export const nativeFunction = (record, anchor) => {
   assert.ok(ast, `Native presentation owner changed: ${anchor}`);
   return { ast, source: record.source.slice(ast.start, ast.end), nodes: nodes(ast), record };
 };
+
+export function dotsHeaderPaintClass(bundle) {
+  const headers = bundle.findModules(['--orbit-messaging-header-']);
+  const drift = 'native Dots header contract drifted; re-audit its anchor, portal and paint ownership';
+  assert.equal(headers.length, 1, drift);
+  const header = headers[0];
+
+  // Use the parser already supplied by Vite to inspect actual JSX calls. This
+  // survives minified variable names and property ordering; a hand-written DOM
+  // fixture alone cannot detect a native background/floating-header variant.
+  const headerNodes = nodes(header.ast);
+  const anchors = new Set(headerNodes.filter(node => node.type === 'VariableDeclarator' &&
+    text(node.init).startsWith('--orbit-messaging-header-')).map(node => node.id.name));
+  assert.ok(anchors.size, drift);
+  const jsxCalls = headerNodes.filter(node => node.type === 'CallExpression' &&
+    ['jsx', 'jsxs'].includes(key(node.callee.expressions?.at(-1)?.property)) && node.arguments[1]?.type === 'ObjectExpression');
+  const resolveLocal = (props, expression, isMatch) => {
+    if (!expression) return;
+    const scope = ownNodes(nativeFunction(header, props.start).ast);
+    const follow = (value, seen) => {
+      if (isMatch(value)) return [value];
+      if (value?.type === 'ConditionalExpression') {
+        return [...follow(value.consequent, seen), ...follow(value.alternate, seen)];
+      }
+      if (value?.type !== 'Identifier' || seen.has(value.name)) return [];
+      const visited = new Set([...seen, value.name]);
+      return scope.flatMap(node => {
+        if (node.type === 'VariableDeclarator' && node.id.name === value.name) return follow(node.init, visited);
+        if (node.type === 'AssignmentExpression' && node.left.type === 'Identifier' &&
+          node.left.name === value.name) return follow(node.right, visited);
+        return [];
+      });
+    };
+    const matches = [...new Set(follow(expression, new Set()))];
+    assert.ok(matches.length <= 1, `${drift}: ambiguous memoized header value`);
+    return matches[0];
+  };
+  const anchored = jsxCalls.filter(call => {
+    const props = call.arguments[1];
+    return resolveLocal(props, prop(props, 'style'), value => anchors.has(prop(value, 'positionAnchor')?.name));
+  });
+  const isTrue = node => node?.type === 'Literal' && node.value === true ||
+    node?.type === 'UnaryExpression' && node.operator === '!' && node.argument?.value === 0;
+  const decorative = anchored.filter(call => text(call.arguments[0]) === 'div').map(call => call.arguments[1])
+    .filter(props => isTrue(prop(props, 'aria-hidden')) &&
+    !prop(props, 'children'));
+  assert.equal(decorative.length, 1, drift);
+  assert.ok(anchored.some(call => prop(call.arguments[1], 'children')), `${drift}: interactive header siblings missing`);
+  assert.ok(headerNodes.some(node => text(node) === '[data-app-shell-main-pane]') &&
+    headerNodes.some(node => node.type === 'MemberExpression' && key(node.property) === 'createPortal'),
+    `${drift}: header decoration may leave the messaging-root subtree`);
+
+  const [props] = decorative;
+  const classCall = resolveLocal(props, prop(props, 'className'), value => value?.type === 'CallExpression' &&
+    value.arguments.some(argument => text(argument).split(/\s+/).includes('pointer-events-none')));
+  assert.ok(classCall, `${drift}: decoration must remain pointer-inert`);
+  const utility = classCall.arguments.flatMap(argument => text(argument).split(/\s+/))
+    .find(name => name.startsWith('bg-[image:var(--app-shell-content-fade,'));
+  assert.ok(utility, `${drift}: empty anchor surface no longer owns the native gradient`);
+  return utility;
+}
 
 export const nativeObject = (record, expression) => {
   const definitions = new Map();
@@ -112,20 +175,25 @@ export const presentationHarness = (bundle, auditedPresentationModules = []) => 
     KUum: { _: () => () => null }, oyxz: { A: props => props.defaultMessage },
     RGWz: { er: () => null, pM: pass }, EGCJ: { a: pass },
     TxOL: { l: props => props.readOnlyContent ?? props.children },
-    ibLK: { U: () => false }, nsuH: { wY: () => noop },
+    ibLK: { U: () => false }, nsuH: { w: () => noop },
+    ZaWo: { t: () => true }, rr8P: { N: pass }, wD9O: { d: () => 'ltr' },
+    Wu9C: { d: value => value },
     h6hS: { o: pass }, l2oX: { x: pass },
     suct: { N: pass },
   };
   // Native dependencies are still presentation-only in the December renderer;
   // its JSX, React and motion package module IDs changed.
   Object.assign(modules, {
-    alUj: jsx, niyd: modules.QosV, AApV: react, nucZ: modules.K4Cx,
+    YTz9: jsx, k0sT: modules.QosV, AVZA: react, fBMD: modules.K4Cx,
+    El6m: { C: chromeContext, z: surfaceContext }, L3sS: modules.v7qY,
+    RGWz: { e: () => null, p: pass }, Ho8f: { H: pass },
+    on57: { ...modules.on57, $: modules.on57.A },
     gLTP: { N: pass }, RmvK: { tF: () => true },
     kCJ5: { d: value => value }, pUwf: { x: pass },
     // The non-loading Button fixture never includes its spinner in the DOM.
     RFM5: { T: () => null },
   });
-  const pure = new Set(['osar', 'cI4i', 'rsCP', 'uWmg', 'Ips7', 'FmJi', ...auditedPresentationModules]);
+  const pure = new Set(['osar', 'cI4i', 'rsCP', 'uWmg', 'Ips7', 'FmJi', 'v2mk', ...auditedPresentationModules]);
   const load = id => {
     if (Object.hasOwn(modules, id)) return modules[id];
     if (loaded.has(id)) return loaded.get(id);

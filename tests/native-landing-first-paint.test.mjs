@@ -62,10 +62,7 @@ const loadLandingNative = () => {
   assert.equal(utilityModules.length, 1);
   const utility = utilityModules[0], railCall = jsx(utility).find(n => prop(n.arguments[1], 'data-composer-utility-rail'));
   const variant = prop(railCall.arguments[1], 'variant');
-  const variantDefinition = nativeFunction(utility, railCall.start).nodes.find(node =>
-    node.type === 'VariableDeclarator' && node.id.name === variant?.name)?.init;
-  assert.equal(variantDefinition?.type, 'ConditionalExpression', 'Inline and default home bars retain separate rail variants');
-  assert.deepEqual([text(variantDefinition.consequent), text(variantDefinition.alternate)], ['inline', 'controls']);
+  assert.equal(text(variant), 'controls', 'The native home utility rail now always owns the controls variant');
   assert.ok(nodes(utility.ast).some(n => text(n) === 'bg-background-composer-action-bar'), 'Utility material remains on the native rail item');
   const railImport = bundle.imports(utility)[railCall.arguments[0].object.object.name];
   assert.ok(railImport);
@@ -85,7 +82,13 @@ const loadLandingNative = () => {
   assert.equal(prop(nativeRoot.arguments[1], 'data-composer-utility-bar-variant'), undefined, 'The retired home DOM marker must not be restored by a test fixture');
   assert.ok(native.composerClasses.HomeComposer && native.composerClasses.ComposerSurface, 'Native CSS map retains distinct home layout and actual surface classes');
   const utilitySlot = nodes(composerRecord[0].ast).find(n => n.type === 'Property' && key(n.key) === 'UtilityBarSlot');
-  assert.ok(utilitySlot && nodes(utilitySlot).some(n => text(n) === 'bottom-full') && nodes(utilitySlot).some(n => text(n) === 'top-full'), 'Home slot retains native placement, rather than treating home as above');
+  const layoutLookup = nodes(utilitySlot).find(n => n.type === 'MemberExpression' && key(n.property) === 'placement' &&
+    key(n.object.callee?.property) === 'get');
+  const layoutMap = nodes(composerRecord[0].ast).find(n => n.type === 'VariableDeclarator' &&
+    n.id.name === layoutLookup?.object.callee.object.name && n.init?.callee?.name === 'Map');
+  const placement = position => text(prop(layoutMap?.init.arguments[0].elements.find(pair =>
+    text(pair.elements[0]) === position)?.elements[1], 'placement'));
+  assert.deepEqual([placement('above'), placement('below')], ['bottom-full', 'top-full'], 'Home slot resolves both native placements');
   const classes = { icon: text(prop(icon.arguments[1], 'className')), title: text(prop(title.arguments[1], 'className')),
     span: text(prop(titleSpan.arguments[1], 'className')), hero: text(prop(motionHero.arguments[1], 'className')), scroll: scrollClass, row: rowClass };
   cached = { ...native, classes, renderGlyph, renderProject, railRegistry };

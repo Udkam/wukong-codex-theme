@@ -12,7 +12,8 @@
   "background": {
     "mode": "gallery",
     "source": "managed-cinematic-gallery",
-    "asset": "backgrounds/battle-07.jpg",
+    "asset": "backgrounds/battle-01.jpg",
+    "fixedSlot": "B01",
     "position": "center center",
     "landingPosition": "center center",
     "dim": 0.3,

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import postcss from 'postcss';
 import { chromium } from '@playwright/test';
-import { loadNativeBundle, key, text, prop, nodes, ownNodes, nativeFunction } from './native-bundle-current-helper.mjs';
+import { loadNativeBundle, key, text, prop, nodes, ownNodes, nativeFunction, callTarget } from './native-bundle-current-helper.mjs';
 
 const theme = fs.readFileSync(new URL('../runtime/wukong-codex-theme-background-v13.css', import.meta.url), 'utf8');
 const provenance = JSON.parse(fs.readFileSync(new URL('../docs/native-asar-provenance.json', import.meta.url), 'utf8'));
@@ -33,11 +33,11 @@ const loadNative = () => {
   const layout = content.find(node => node.type === 'VariableDeclarator' && node.id.name === leaf.arguments[0]?.name)?.init;
   assert.ok(layout?.operator === '??' && text(layout.right) === 'div' && key(layout.left?.expression?.property) === 'Layout',
     'Native footer paint uses the layout host and defaults to a div');
-  const layoutLookup = layout.left.expression.object.callee.expressions.at(-1);
+  const layoutLookup = callTarget(layout.left.expression.object);
   assert.ok(bundle.imports(record)[layoutLookup.object.name], 'Native footer layout passes through its imported context');
   const classCall = content.find(node => node.type === 'CallExpression' && node.arguments.some(argument => text(argument) === classes.background));
-  assert.equal(classCall?.callee.type, 'SequenceExpression');
-  const classNameMember = classCall.callee.expressions.at(-1);
+  const classNameMember = callTarget(classCall);
+  assert.ok(bundle.imports(record)[classNameMember.object.name], 'Footer class composition uses an imported helper');
   // Only the installed pure renderer executes. JSX, compiler cache and the
   // class joiner are transports; no native app state or business hook runs.
   const render = new Function(member(content, 'c'), member(content, 'jsx'), classNameMember.object.name, layoutLookup.object.name,

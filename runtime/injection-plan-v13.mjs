@@ -79,7 +79,7 @@ export const MARK_CLASSES = [
 ];
 
 const RUNTIME_KEY = '__wukongCodexThemeRuntimeV13';
-export const RUNTIME_REVISION = 'v137-thread-footer-column';
+export const RUNTIME_REVISION = 'v139-fixed-scene';
 const RETIRED_RUNTIME_KEYS = [
   '__wukongCodexForgeRuntimeV13',
   '__wukongCodexForgeRuntimeV4',
@@ -578,6 +578,7 @@ function applyRuntime(payload, createAdapter, createPluginTheme, createOcclusion
     }
     parsed ||= {};
     return {
+      followSurface: parsed.followSurface === true,
       decks: {
         battle: normalizeStoredDeck(parsed.backgroundDecks?.battle || parsed.decks?.battle),
         scenery: normalizeStoredDeck(parsed.backgroundDecks?.scenery || parsed.decks?.scenery)
@@ -603,6 +604,7 @@ function applyRuntime(payload, createAdapter, createPluginTheme, createOcclusion
       selectedBattle: sceneState.selectedScenes.battle,
       selectedScenery: sceneState.selectedScenes.scenery,
       backgroundLocked: sceneState.backgroundLocked,
+      followSurface: sceneState.followSurface,
       lockedMode: sceneState.backgroundLocked ? sceneState.lockedMode : null,
       lockedScene: sceneState.backgroundLocked ? sceneState.lockedScene : null
     });
@@ -1471,12 +1473,13 @@ function applyRuntime(payload, createAdapter, createPluginTheme, createOcclusion
     const safeChoices = readSceneChoices(mode);
     ensureSceneSelection(mode, safeChoices);
     if (state.backgroundLocked) {
-      if (!safeChoices.includes(state.lockedScene)) {
-        state.lockedScene = state.selectedScenes[mode];
-        state.lockedMode = mode;
+      const deck = state.backgroundDecks[mode];
+      const selected = safeChoices.includes(state.lockedScene) ? state.lockedScene : state.selectedScenes[mode];
+      if (state.lockedScene !== selected || deck.order[deck.index] !== selected) {
+        state.lockedScene = state.selectedScenes[mode] = selected;
+        deck.index = deck.order.indexOf(selected);
         persistSceneState();
       }
-      state.selectedScenes[mode] = state.lockedScene;
     }
     state.sceneKey = `${mode}|renderer`;
     const plannedScene = state.backgroundLocked ? state.lockedScene : state.selectedScenes[mode];
@@ -1536,6 +1539,19 @@ function applyRuntime(payload, createAdapter, createPluginTheme, createOcclusion
     resolveInitialReady = resolve;
   });
   const storedSceneState = readSceneState();
+  // An explicit lock (including the previous renderer's) has priority.
+  // Old unlocked cursors recorded no preference about changing on navigation.
+  // Only an explicit Ctrl+Alt+K release opts back into that behavior.
+  const followSurface = previous?.followSurface ?? storedSceneState.followSurface;
+  let initialLock = previousBackgroundLock ?? storedSceneState.lock;
+  if (!initialLock && !followSurface) {
+    const theme = getComputedStyle(root);
+    const scene = Number.parseInt(theme.getPropertyValue('--forge-fixed-scene'), 10);
+    const mode = theme.getPropertyValue('--forge-fixed-mode').trim();
+    if ((mode === 'battle' || mode === 'scenery') && readSceneChoices(mode).includes(scene)) {
+      initialLock = { mode, scene };
+    }
+  }
   const state = {
     revision: payload.runtimeRevision,
     sourceFingerprint: payload.sourceFingerprint,
@@ -1552,9 +1568,10 @@ function applyRuntime(payload, createAdapter, createPluginTheme, createOcclusion
     routeTimers: new Set(),
     backgroundDecks: storedSceneState.decks,
     selectedScenes: storedSceneState.selections,
-    backgroundLocked: previousBackgroundLock !== null || storedSceneState.lock !== null,
-    lockedMode: previousBackgroundLock?.mode || storedSceneState.lock?.mode || null,
-    lockedScene: previousBackgroundLock?.scene ?? storedSceneState.lock?.scene ?? null,
+    followSurface,
+    backgroundLocked: Boolean(initialLock),
+    lockedMode: initialLock?.mode ?? null,
+    lockedScene: initialLock?.scene ?? null,
     pendingBackgroundMode: null,
     pendingBackgroundDirection: 1,
     manualBackgroundMode: previous?.manualBackgroundMode === 'battle' || previous?.manualBackgroundMode === 'scenery'
@@ -1672,6 +1689,7 @@ function applyRuntime(payload, createAdapter, createPluginTheme, createOcclusion
       state.pendingBackgroundMode = null;
       state.pendingBackgroundDirection = 1;
       state.backgroundLocked = false;
+      state.followSurface = true;
       state.lockedMode = null;
       state.lockedScene = null;
       state.manualBackgroundMode = null;
@@ -1705,6 +1723,7 @@ function applyRuntime(payload, createAdapter, createPluginTheme, createOcclusion
     state.pendingBackgroundMode = null;
     state.pendingBackgroundDirection = 1;
     state.backgroundLocked = true;
+    state.followSurface = false;
     state.lockedMode = mode;
     state.lockedScene = scene;
     state.manualBackgroundMode = mode === state.automaticBackgroundMode ? null : mode;

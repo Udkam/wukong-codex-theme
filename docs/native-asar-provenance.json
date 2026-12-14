@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
   "packageName": "OpenAI.Codex",
-  "packageVersion": "26.1209.2770.0",
-  "packageDirectoryName": "OpenAI.Codex_26.1209.2770.0_x64__2p2nqsd0c76g0",
+  "packageVersion": "26.1212.2500.0",
+  "packageDirectoryName": "OpenAI.Codex_26.1212.2500.0_x64__2p2nqsd0c76g0",
   "asarRelativePath": "app/resources/webview.asar",
-  "sizeBytes": 436603543,
-  "sha256": "6DBC1C26CDF43AB72D04519807F1935386AB509BDDED4FA2F56B72831CCD03EE",
+  "sizeBytes": 436622397,
+  "sha256": "825A89CDFADFCFF02B55AFCB20C02E34811DF5FAE83BCD4024F3335B729C9B13",
   "shellArchive": {
     "asarRelativePath": "app/resources/app.asar",
-    "sizeBytes": 27381833,
-    "sha256": "69C846B9720DB5BACFEC65E7A2E85171AC2B972BFEC9977C1FC5CCF693EC69F6",
-    "internalPackageVersion": "26.1209.22210"
+    "sizeBytes": 29284646,
+    "sha256": "1624E6648E2C1101286BB260797BCF1C6F7253DA3313234D5B221474B0E01608",
+    "internalPackageVersion": "26.1212.21740"
   },
-  "capturedAt": "2026-12-12",
+  "capturedAt": "2026-12-14",
   "captureMode": "read-only audit of the installed renderer archive and separate Electron shell"
 }

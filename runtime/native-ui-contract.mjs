@@ -13,7 +13,7 @@ export const NATIVE_UI_SELECTORS = Object.freeze({
   sidebar: 'aside[data-app-shell-left-panel-appearance], aside.app-shell-left-panel',
   floatingSidebar: 'aside[data-testid="app-shell-floating-left-panel"], [data-testid="app-shell-floating-left-panel"] > aside',
   navigation: '.sidebar-navigation',
-  activityNavigation: ':is([data-sidebar-navigation-root], [data-slate-sidebar-content]).sidebar-navigation:has(section.font-openai-sans[aria-label])',
+  activityNavigation: '[data-sidebar-navigation-root].sidebar-navigation:has(section.font-openai-sans[aria-label])',
   settings: '[data-settings-panel], .settings-dialog',
   catalogHeader: '[data-sticky][style*="--app-shell-titlebar-left-inset"]',
   conversation: '[data-thread-find-target="conversation"]',

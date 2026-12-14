@@ -12,6 +12,7 @@ const evaluate = (node, values) => {
   if (node?.type === 'LogicalExpression' && node.operator === '&&') return evaluate(node.left, values) && evaluate(node.right, values);
   if (node?.type === 'LogicalExpression' && node.operator === '||') return evaluate(node.left, values) || evaluate(node.right, values);
   if (node?.type === 'ConditionalExpression') return evaluate(node.test, values) ? evaluate(node.consequent, values) : evaluate(node.alternate, values);
+  if (node?.type === 'ObjectExpression') return node.properties.filter(item => evaluate(item.value, values)).map(item => key(item.key)).join(' ');
   if (node?.type === 'CallExpression') return node.arguments.map(value => evaluate(value, values)).filter(value => typeof value === 'string' && value).join(' ');
   assert.fail(`Native shell presentation expression changed: ${node?.type}`);
 };
@@ -32,12 +33,8 @@ export const loadNativeShell = (options = {}) => {
   assert.ok(isTrue(prop(props, 'aria-hidden')) && isTrue(prop(props, 'data-app-shell-surface-backing')) && !prop(props, 'children'),
     'Native shell backing must remain an empty decorative leaf');
   const classExpression = prop(props, 'className');
-  assert.equal(classExpression.type, 'CallExpression', 'Native shell backing class combiner changed');
-  const [baseClass, rounded] = classExpression.arguments;
-  assert.ok(text(baseClass).split(' ').includes('bg-surface') && text(baseClass).split(' ').includes('pointer-events-none'));
-  assert.equal(rounded.type, 'LogicalExpression');
-  assert.equal(rounded.left.type, 'Identifier');
-  assert.equal(text(rounded.right), 'rounded-e-xl-base');
+  assert.equal(classExpression.type, 'Literal', 'Native shell backing no longer has a trailing panel branch');
+  assert.ok(['bg-surface', 'pointer-events-none', 'rounded-s-xl-base'].every(name => text(classExpression).split(' ').includes(name)));
   const insetMotion = value(assignment(owner, prop(prop(props, 'style'), 'insetInlineStart').name,
     node => node?.type === 'CallExpression'));
   const inset = value(assignment(owner, insetMotion.arguments[0]?.name,
@@ -74,11 +71,15 @@ export const loadNativeShell = (options = {}) => {
   'Native frame must retain its motion div fallback');
   assert.ok(frameElements.some(node => node.type === 'CallExpression' && node.arguments[0]?.name === frameHost.id.name &&
     node.arguments[1]?.properties.some(item => item.type === 'SpreadElement')), 'Native frame props must reach the layout host');
-  const renderFrame = ({ hasPageSurface = true, applicationMenuBar = false, sidebarOpen = true,
-    featureNavigation = true, trailingSidebar = false, children = null } = {}) => {
+  const menuInset = value(assignment(owner, frameClassExpression.arguments[1].properties[1].value.name,
+    node => node?.type === 'LogicalExpression' && node.operator === '&&'));
+  assert.equal(menuInset.left.name, prop(frameProps, 'data-app-shell-page-surface').name);
+  assert.equal(menuInset.right.name, prop(frameProps, 'data-app-shell-application-menu-bar').name);
+  const renderFrame = ({ hasPageSurface = true, applicationMenuBar = false, sidebarOpen = true, children = null } = {}) => {
     const values = {
       [prop(frameProps, 'data-app-shell-page-surface').name]: hasPageSurface,
-      [prop(frameProps, 'data-app-shell-application-menu-bar').name]: applicationMenuBar
+      [prop(frameProps, 'data-app-shell-application-menu-bar').name]: applicationMenuBar,
+      [frameClassExpression.arguments[1].properties[1].value.name]: hasPageSurface && applicationMenuBar
     };
     // The third dynamic input sets only the application-menu header inset.
     for (const node of nodes(frameClassExpression).filter(node => node.type === 'Identifier')) {
@@ -88,13 +89,12 @@ export const loadNativeShell = (options = {}) => {
       className: evaluate(frameClassExpression, values),
       'data-app-shell-frame': true, 'data-app-shell-page-surface': hasPageSurface,
       'data-app-shell-application-menu-bar': applicationMenuBar, 'data-app-shell-responsive-sidebar': false,
-      'data-app-shell-feature-navigation': featureNavigation, 'data-app-shell-sidebar-open': sidebarOpen,
-      'data-app-shell-trailing-sidebar-visible': trailingSidebar, children
+      'data-app-shell-sidebar-open': sidebarOpen, children
     } };
   };
-  const renderBacking = ({ sidebarOpen = true, leftInset = 308, trailingSidebar = false } = {}) => ({ tag: 'div', props: {
+  const renderBacking = ({ sidebarOpen = true, leftInset = 308 } = {}) => ({ tag: 'div', props: {
     'aria-hidden': true, 'data-app-shell-surface-backing': true,
-    className: evaluate(classExpression, { [rounded.left.name]: trailingSidebar }),
+    className: text(classExpression),
     style: { insetInlineStart: sidebarOpen ? `${leftInset}px` : text(inset.alternate) }
   } });
 
@@ -111,23 +111,22 @@ export const loadNativeShell = (options = {}) => {
   const wrapperClasses = value(assignment(layout, wrapperClass.name, node => node?.type === 'CallExpression'));
   const base = text(wrapperClasses.arguments[0]);
   assert.ok(base.split(' ').includes('isolate') && base.split(' ').includes('overflow-hidden'), 'Native main wrapper geometry changed');
-  const beforeBinding = one(layout.nodes.filter(node => node.type === 'VariableDeclarator' &&
-    text(node.init?.right).includes('electron:before:bg-surface')), 'Native main wrapper pseudo paint branch changed');
-  const before = beforeBinding.init;
+  const before = one(wrapperClasses.arguments.filter(node => text(node.right).includes('electron:before:bg-surface')),
+    'Native main wrapper pseudo paint branch changed');
   assert.equal(before.type, 'LogicalExpression');
   assert.equal(before.left.type, 'LogicalExpression');
   assert.equal(before.left.left.type, 'UnaryExpression');
   assert.equal(before.left.left.operator, '!');
   assert.equal(before.left.left.argument.type, 'Identifier');
   assert.equal(before.left.right.type, 'Identifier');
-  assert.ok(wrapperClasses.arguments.some(node => node.name === beforeBinding.id.name), 'Native wrapper no longer owns its before class');
   const beforeClasses = text(before.right);
   const mainClasses = text(value(assignment(layout, prop(mainCall.arguments[1], 'className').name,
     node => node?.type === 'CallExpression')).arguments[0]);
   const paintedMain = one(layout.nodes.filter(node => node.type === 'CallExpression' &&
     text(prop(node.arguments[1], 'data-app-shell-main-surface')) === 'default'), 'Native painted main renderer changed');
-  const paintedMainClasses = text(value(assignment(layout, prop(paintedMain.arguments[1], 'className').name,
-    node => node?.type === 'CallExpression')).arguments[0]);
+  const paintedMainClasses = value(assignment(layout, prop(paintedMain.arguments[1], 'className').name,
+    node => node?.type === 'CallExpression' && node.arguments.some(item => text(item).includes('relative isolate flex'))))
+    .arguments.map(text).filter(Boolean).join(' ');
   const renderWrapper = ({ hasPageSurface = false, unifiedTabs = true, children = null } = {}) => ({ tag: 'div', props: {
     className: [base, evaluate(before, { [before.left.left.argument.name]: hasPageSurface, [before.left.right.name]: unifiedTabs })].filter(Boolean).join(' '),
     children: { tag: 'div', props: { 'data-app-shell-main-pane': true, children } }
@@ -169,7 +168,7 @@ export const loadNativeShell = (options = {}) => {
     'Native main layout no longer consumes the top fade renderer');
   const viewerRecord = one(bundle.findModules(['"data-viewer-content-fade"', '--app-shell-content-fade']), 'Native viewer header fade owner changed');
   const viewerCall = one(nodes(viewerRecord.ast).filter(node => node.type === 'CallExpression' &&
-    isTrue(prop(node.arguments[1], 'aria-hidden')) && text(prop(node.arguments[1], 'className')).includes('--app-shell-content-fade')),
+    isTrue(prop(node.arguments[1], 'aria-hidden')) && nodes(prop(node.arguments[1], 'className')).some(n => text(n).includes('--app-shell-content-fade'))),
   'Native viewer header decorative fade changed');
   const viewerOwner = nativeFunction(viewerRecord, viewerCall.start);
   const viewerHeader = one(viewerOwner.nodes.filter(node => node.type === 'CallExpression' && text(node.arguments[0]) === 'header' &&
@@ -181,10 +180,14 @@ export const loadNativeShell = (options = {}) => {
   const renderMainFade = ({ hidden = false } = {}) => ({ tag: 'div', props: {
     'aria-hidden': true, 'data-app-shell-fade': true, hidden, className: fadeClasses
   } });
-  const renderViewerFade = () => ({ tag: 'div', props: { 'aria-hidden': true, className: text(prop(viewerCall.arguments[1], 'className')) } });
+  const [viewerBase, variant] = prop(viewerCall.arguments[1], 'className').arguments;
+  assert.equal(text(variant.test.left), 'artifact');
+  assert.ok(text(variant.consequent).includes('viewer-header-fade') && text(variant.alternate).includes('--app-shell-content-fade'));
+  const renderViewerFade = ({ artifact = false } = {}) => ({ tag: 'div', props: { 'aria-hidden': true,
+    className: [text(viewerBase), text(artifact ? variant.consequent : variant.alternate)].join(' ') } });
   return { bundle, css, cssAssets,
     frame: { record, props: frameProps, transport: frameTransport, paint: framePaint, render: renderFrame },
-    backing: { record, owner, call, classes: text(baseClass), render: renderBacking, workspaceCall },
+    backing: { record, owner, call, classes: text(classExpression), render: renderBacking, workspaceCall },
     workspace: { record: workspaceRecord, owner: layout, call: wrapperCall, classes: base,
       wrapperClasses: base, mainClasses, paintedMainClasses, beforeClasses, renderWrapper, mainCall },
     fades: { main: { record: workspaceRecord, owner: fadeOwner, classes: fadeClasses,

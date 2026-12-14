@@ -73,7 +73,8 @@ const orderedAssets = activeTheme.background.gallery.map((scene, index) => ({
 }));
 const orderedExpression = makeApplyExpression({
   styleSheet,
-  variables: cssFor(activeTheme, orderedAssets, {}, {})
+  // Retain coverage of opt-in page following and custom manifests without a fixed slot.
+  variables: cssFor({ ...activeTheme, background: { ...activeTheme.background, fixedSlot: undefined } }, orderedAssets, {}, {})
 });
 const sequenceFor = mode => activeTheme.background.gallery
   .map((scene, index) => ({ scene, index }))
@@ -1604,6 +1605,60 @@ test('V53 follows all 13 active numbered assets and keeps per-scene thread veils
   assert.equal(settled.backgroundTransitioning, false);
   assert.equal(settled.preloadInFlight, 0);
   await page.evaluate(RESTORE_EXPRESSION);
+});
+
+test('default background starts pinned, migrates old cursors, and changes the shared wallpaper only on request', async () => {
+  const page = await browser.newPage({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  const apply = makeApplyExpression({ styleSheet, variables: cssFor(activeTheme, orderedAssets) });
+  const key = 'wukong-codex-theme-scene-cursors-v13';
+  const fixed = orderedAssets.findIndex(entry => entry.slot === activeTheme.background.fixedSlot);
+  const battle = sequenceFor('battle').map(Number);
+  const scenery = Number(sequenceFor('scenery')[0]);
+  assert.equal(orderedAssets[fixed].slot, 'B01');
+  await page.route('http://fixed-scene.test/**', route => route.fulfill({ body: runtimeFixtureHtml, contentType: 'text/html; charset=utf-8' }));
+  try {
+    await page.goto('http://fixed-scene.test/');
+    await page.evaluate(apply);
+    await waitForRuntime(page, 'scene', fixed);
+    const first = await currentBackground(page);
+    assert.equal((await page.evaluate(THEME_STATE_EXPRESSION)).backgroundLocked, true);
+    await enterThreadState(page);
+    await waitForRuntime(page, 'surface', 'thread');
+    assert.deepEqual(await currentBackground(page), first, 'Entering a thread does not decode or transition to another image');
+    await page.evaluate(() => history.replaceState({}, '', '#project'));
+    await page.evaluate(() => window.__wukongCodexThemeRuntimeV13.refresh());
+    assert.deepEqual(await currentBackground(page), first);
+    await page.evaluate(({ key, selectedBattle }) => {
+      const old = JSON.parse(localStorage.getItem(key));
+      old.backgroundLocked = false;
+      delete old.followSurface;
+      old.selectedBattle = selectedBattle;
+      old.backgroundDecks.battle.index = 0;
+      localStorage.setItem(key, JSON.stringify(old));
+    }, { key, selectedBattle: battle[0] });
+    await page.reload();
+    await enterThreadState(page);
+    await page.evaluate(apply);
+    await waitForRuntime(page, 'scene', fixed);
+    await page.keyboard.press('Control+Alt+F');
+    const next = battle[(battle.indexOf(fixed) + 1) % battle.length];
+    await waitForRuntime(page, 'scene', next);
+    await page.reload();
+    await page.evaluate(apply);
+    await waitForRuntime(page, 'scene', next);
+    await page.keyboard.press('Control+Alt+C');
+    await waitForRuntime(page, 'scene', scenery);
+    await page.evaluate(apply);
+    await waitForRuntime(page, 'scene', scenery);
+    await page.keyboard.press('Control+Alt+K');
+    await waitForRuntime(page, 'scene', next);
+    await page.reload();
+    await page.evaluate(apply);
+    await waitForRuntime(page, 'scene', next);
+    assert.equal((await page.evaluate(THEME_STATE_EXPRESSION)).backgroundLocked, false, 'Explicit unlock survives reload');
+    await enterThreadState(page);
+    await waitForRuntime(page, 'scene', scenery);
+  } finally { await page.close(); }
 });
 
 test('V53 treats Ctrl+Alt+C as a temporary override cleared by route and page changes', async () => {

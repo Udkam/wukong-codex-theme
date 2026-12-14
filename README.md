@@ -2,17 +2,20 @@
 
 为 Windows Codex / ChatGPT 桌面客户端带来悟空背景与玻璃材质，支持深色和浅色主题。内置 10 张战斗图与 3 张风景图，可用快捷键切换。
 
-**[下载 Windows 运行包](https://github.com/Udkam/wukong-codex-theme/releases/download/v0.18.19/Wukong-Codex-Theme-0.18.19-Windows.zip)** · [使用说明](docs/QUICK_START.txt) · [更新记录](https://github.com/Udkam/wukong-codex-theme/releases)
+**[下载 Windows 运行包 v0.18.20](https://github.com/Udkam/wukong-codex-theme/releases/download/v0.18.20/Wukong-Codex-Theme-0.18.20-Windows.zip)** · [使用说明](docs/QUICK_START.txt) · [更新记录](https://github.com/Udkam/wukong-codex-theme/releases)
 
 ## 效果预览
 
-**v0.18.19** 适配 Windows Store Codex **26.1209.2770.0**，修复更新后主题整体消失、普通对话底部出现黑条的问题，并保留输入框圆角。详细变更见 [发行说明](docs/RELEASE_0.18.19.md)。
+**v0.18.20** 适配 Windows Store Codex **26.1212.2500.0**。侧栏和窗口菜单恢复原有玻璃底色，Dots 输入框改用实色底板，保留原生圆角。
+
+默认固定一张壁纸，切换首页、项目和对话时保持原图。已有的锁定选择会保留。按 **Ctrl+Alt+F / B** 手动换图，按 **Ctrl+Alt+K** 解锁或重新锁定。
 
 | 深色 | 浅色 |
 | :---: | :---: |
-| ![深色普通对话底部修正](docs/previews/dark-thread-footer-column-after-fixture-20261212.png) | ![浅色普通对话底部修正](docs/previews/light-thread-footer-column-after-fixture-20261212.png) |
+| ![深色侧栏](docs/previews/dark-sidebar-scene-palette-fixture-20261215.png) | ![浅色侧栏](docs/previews/light-sidebar-scene-palette-fixture-20261215.png) |
+| ![深色 Dots 输入框](docs/previews/dark-dots-composer-paint-fixture-20261214.png) | ![浅色 Dots 输入框](docs/previews/light-dots-composer-paint-fixture-20261214.png) |
 
-上图使用新版原生组件、CSS 与示例内容。修正前后的深浅色对照及本机检查分别见 [组件预览](docs/previews/README.md) 和 [验证记录](docs/VALIDATION.md)。
+上图使用原生组件、CSS 和示例内容生成。两种壁纸并排展示，方便比较侧栏取色。详细信息见 [组件预览](docs/previews/README.md) 和 [验证记录](docs/VALIDATION.md)。
 
 ## 开始使用
 
@@ -28,4 +31,4 @@
 
 ---
 
-[开发文档](docs/DEVELOPMENT.md) · [当前发行说明](docs/RELEASE_0.18.19.md) · [验证记录](docs/VALIDATION.md) · [问题反馈](https://github.com/Udkam/wukong-codex-theme/issues)
+[开发文档](docs/DEVELOPMENT.md) · [当前发行说明](docs/RELEASE_0.18.20.md) · [验证记录](docs/VALIDATION.md) · [问题反馈](https://github.com/Udkam/wukong-codex-theme/issues)

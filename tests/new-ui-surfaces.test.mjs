@@ -8,7 +8,7 @@ import { PNG } from 'pngjs';
 import { chromium } from '@playwright/test';
 import { makeApplyExpression, ACTIVE_PROBE_EXPRESSION, RESTORE_EXPRESSION } from '../runtime/injection-plan-v13.mjs';
 import { createRuntimeProvider } from '../runtime/host.mjs';
-import { loadNativeBundle, nodes, prop, text } from './native-bundle-current-helper.mjs';
+import { dotsHeaderPaintClass, loadNativeBundle, nodes, prop, text } from './native-bundle-current-helper.mjs';
 import { loadNativeShell, shellHtml } from './native-shell-current-helper.mjs';
 
 const lock = JSON.parse(fs.readFileSync('docs/native-asar-provenance.json', 'utf8'));
@@ -67,19 +67,7 @@ test('native dots floating header paint follows its inert anchor contract across
   // Discover the actual anchored native leaf. The current client replaced the
   // CSS-module material classes with a utility whose gradient has a native var
   // fallback. Keep rename controls, but bind their paint to this real rule.
-  const headers = bundle.findModules(['--orbit-messaging-header-']);
-  assert.equal(headers.length, 1, 'Native dots header owner must be re-audited');
-  const headerNodes = nodes(headers[0].ast);
-  const anchors = new Set(headerNodes.filter(node => node.type === 'VariableDeclarator' &&
-    text(node.init).startsWith('--orbit-messaging-header-')).map(node => node.id.name));
-  const leaves = headerNodes.filter(node => node.type === 'CallExpression' && text(node.arguments[0]) === 'div')
-    .map(node => node.arguments[1]).filter(props => anchors.has(prop(prop(props, 'style'), 'positionAnchor')?.name) &&
-      !prop(props, 'children') && prop(props, 'aria-hidden'));
-  assert.equal(leaves.length, 1, 'Native dots inert anchored paint leaf must be re-audited');
-  const paintClasses = text(prop(leaves[0], 'className')).split(/\s+/);
-  const paintTokens = paintClasses.filter(name => name.startsWith('bg-[image:var(--app-shell-content-fade,'));
-  assert.equal(paintTokens.length, 1, 'Native dots content-fade utility must be re-audited');
-  const floatingClass = paintTokens[0], legacyClass = 'previous-header-material';
+  const floatingClass = dotsHeaderPaintClass(bundle), legacyClass = 'previous-header-material';
   const css = bundle.css(['--app-shell-content-fade']);
   const nativeSelector = '.' + floatingClass.replace(/[^\w-]/g, character => `\\${character}`);
   const gradients = [];
@@ -87,7 +75,7 @@ test('native dots floating header paint follows its inert anchor contract across
     if (rule.selector === nativeSelector && rule.nodes.some(node => node.type === 'decl' &&
       node.prop === 'background-image' && node.value.includes('linear-gradient('))) gradients.push(rule);
   });
-  assert.equal(gradients.length, 1, 'Native dots floating header paint must be re-audited');
+  assert.equal(new Set(gradients.map(rule => rule.toString())).size, 1, 'All native copies must agree on the Dots header paint');
   const renamedClass = 'future-header-material';
   // Preserve the native nested titlebar-context gradient as well as its base
   // declaration when testing an otherwise unrelated future module rename.
@@ -348,7 +336,7 @@ test('current shell backing and alternate main pseudo clear only decoded wallpap
   skip: !fs.existsSync(archive) && 'Requires the audited installed ASAR'
 }, async () => {
   const shell = loadNativeShell({ archive });
-  const nativeBacking = shell.backing.render({ sidebarOpen: true, leftInset: 308, trailingSidebar: true });
+  const nativeBacking = shell.backing.render({ sidebarOpen: true, leftInset: 308 });
   nativeBacking.props.id = 'backing';
   const frame = shell.frame.render(); frame.props.id = 'frame';
   const frameOpen = shellHtml(frame).slice(0, -'</div>'.length);
@@ -519,7 +507,7 @@ test('actual native window frames shed layered tint only when wallpaper is ready
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 720, height: 800 } });
-    await page.setContent(`<html data-theme="dark" data-appearance-preset="codex" data-codex-os="win32" data-codex-window-type="electron"><style>${shell.css}</style><style>
+    await page.setContent(`<html data-theme="dark" data-appearance-preset="codex" data-codex-os="win32" data-codex-window-type="electron" data-codex-window-chrome="application-menu"><style>${shell.css}</style><style>
       body{margin:0}#known-image{position:fixed;inset:0;z-index:0;background:rgb(64,96,128)}#root{position:relative;z-index:1}
       #backed-frame,#plain-frame{height:180px;flex:none}.fixture-workspace{position:relative;height:100%}
       #frame-control{position:absolute;top:16px;left:12px;padding:8px;border-radius:8px;border:2px solid #789}
@@ -548,8 +536,12 @@ test('actual native window frames shed layered tint only when wallpaper is ready
       }, mode);
       const old = await capture();
       assert.match(old['backed-frame'].image,/linear-gradient\(/, 'Old selectors leave the native docked gradient above the wallpaper');
-      assert.ok(Math.abs(await alpha(old['backed-frame'].fill)-(mode==='dark'?.8:.85)) <= 1/255,
-        'Old selectors leave the native 80%/85% window fill');
+      assert.equal(await alpha(old['backed-frame'].fill), 0, 'Application menu uses the docked gradient without the plain window fill');
+      await page.evaluate(() => document.documentElement.removeAttribute('data-codex-window-chrome'));
+      const withoutMenu = await capture();
+      assert.ok(Math.abs(await alpha(withoutMenu['backed-frame'].fill)-(mode==='dark'?.8:.85)) <= 1/255,
+        'Without the menu, old selectors leave the native 80%/85% window fill');
+      await page.evaluate(() => document.documentElement.dataset.codexWindowChrome = 'application-menu');
       const gradientColor = await page.locator('#backed-frame').evaluate(frame => {
         const probe = document.createElement('span'); probe.style.backgroundColor='var(--app-shell-sidebar-docked-background)';
         frame.append(probe); const color=getComputedStyle(probe).backgroundColor; probe.remove(); return color;
@@ -558,7 +550,9 @@ test('actual native window frames shed layered tint only when wallpaper is ready
       assert.notDeepEqual(await pixel(),[64,96,128], 'Clearing the child backing alone still changes wallpaper contrast');
     }
     await style.evaluate((element, content) => element.textContent = content, theme);
-    for (const mode of ['dark','light']) for (const width of [720,1280]) {
+    for (const menu of [true, false]) for (const mode of ['dark','light']) for (const width of [720,1280]) {
+      await page.evaluate(menu => { if (menu) document.documentElement.dataset.codexWindowChrome = 'application-menu';
+        else document.documentElement.removeAttribute('data-codex-window-chrome'); }, menu);
       await page.setViewportSize({ width, height:800 }); await page.emulateMedia({ colorScheme:mode });
       await page.evaluate(mode => {
         document.documentElement.classList.remove('forge-ink-mountain'); document.documentElement.style.colorScheme=mode;

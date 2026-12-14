@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadNativeBundle, nativeFunction, presentationHarness, nativeObject, nodes, ownNodes, key, text, prop } from './native-bundle-current-helper.mjs';
+import { loadNativeBundle, nativeFunction, presentationHarness, nativeObject, nodes, ownNodes, key, text, prop, callTarget } from './native-bundle-current-helper.mjs';
 export { nodes, key, text, prop };
 
 const provenance = JSON.parse(fs.readFileSync(new URL('../docs/native-asar-provenance.json', import.meta.url), 'utf8'));
@@ -52,7 +52,7 @@ const recoveryButtonBinding = (bundle, noticeRecord) => {
   const recipes = buttonNodes.filter(node => node.type === 'CallExpression' &&
     ['color', 'size', 'radius', 'contentLayout'].every(name => prop(node.arguments[0], name)))
     .map(call => {
-      const callee = call.callee.expressions?.at(-1);
+      const callee = callTarget(call);
       return callee?.type === 'MemberExpression' && bundle.imports(buttonRecord)[callee.object.name]?.id;
     }).filter(Boolean);
   assert.equal(recipes.length, 1, 'Native Button keeps one style recipe import');
@@ -113,17 +113,17 @@ export const loadQuotaNative = () => {
   const visibilityRecord = bundle.module(visibilityImport.id), visibilityImports = bundle.imports(visibilityRecord);
   const visibilityExports = bundle.exports(visibilityRecord);
   const contextFactories = ownNodes(visibilityRecord.ast).filter(node => node.type === 'VariableDeclarator' &&
-    node.init?.type === 'CallExpression' && key(node.init.callee.expressions?.at(-1)?.property) === 'createContext');
+    node.init?.type === 'CallExpression' && key(callTarget(node.init)?.property) === 'createContext');
   assert.ok(visibilityExports[visibilityImport.exportName] && contextFactories.length === Object.keys(visibilityExports).length &&
-    Object.values(visibilityImports).every(imported => imported.id === 'AApV') &&
+    Object.values(visibilityImports).every(imported => imported.id === 'AVZA') &&
     Object.values(visibilityExports).every(value => contextFactories.some(factory => factory.id.name === value.name)),
   'Visible-surface dependency must remain a React-context-only presentation module');
   const requireName = visibilityRecord.ast.params[2].name;
   assert.ok(ownNodes(visibilityRecord.ast).filter(node => node.type === 'CallExpression').every(call =>
-    call.callee.name === requireName && text(call.arguments[0]) === 'AApV' ||
+    call.callee.name === requireName && text(call.arguments[0]) === 'AVZA' ||
     call.callee.object?.name === requireName && key(call.callee.property) === 'd' ||
-    call.callee.type === 'SequenceExpression' && key(call.callee.expressions.at(-1)?.property) === 'createContext' &&
-    visibilityImports[call.callee.expressions.at(-1).object.name]?.id === 'AApV' && call.arguments.length === 1 &&
+    key(callTarget(call)?.property) === 'createContext' &&
+    visibilityImports[callTarget(call).object.name]?.id === 'AVZA' && call.arguments.length === 1 &&
       (call.arguments[0].type === 'Literal' || call.arguments[0].type === 'UnaryExpression' && call.arguments[0].operator === '!' &&
         call.arguments[0].argument.type === 'Literal')),
   'The visible-surface context module must not execute transport or business calls');
@@ -174,15 +174,16 @@ export const loadQuotaNative = () => {
   const layoutRenderer = nativeFunction(layoutRecord[0], 'layoutState:');
   const surfaceRenderer = nativeFunction(layoutRecord[0], 'renderOwnSurface:');
   const gateCall = layoutRenderer.nodes.find(node => node.type === 'CallExpression' &&
-    node.callee.type === 'SequenceExpression' && key(node.callee.expressions.at(-1)?.property) === 'Zj');
+    key(callTarget(node)?.property) === 'Z' && /^\d+$/.test(text(node.arguments[0])));
   if (gateCall) {
-    const member = gateCall.callee.expressions.at(-1), imported = bundle.imports(layoutRecord[0])[member.object.name];
-    const gateRecord = bundle.module(imported.id), exported = bundle.exports(gateRecord).Zj;
-    assert.ok(exported && nodes(exported).some(node => node.type === 'MemberExpression' && key(node.property) === 'Ul'),
+    const member = callTarget(gateCall), imported = bundle.imports(layoutRecord[0])[member.object.name];
+    const gateRecord = bundle.module(imported.id), exported = bundle.exports(gateRecord).Z;
+    assert.ok(exported && nodes(exported).some(node => node.type === 'MemberExpression' && key(node.property) === 'y' &&
+      bundle.imports(gateRecord)[node.object.name]?.id === 'fo2r'),
       'Native layout feature-gate state boundary changed');
     // Fixture feature gates are disabled; no Statsig client or state subscription
     // executes while the actual renderer keeps ownership and class selection.
-    harness.modules[imported.id] = { Zj: value => typeof value === 'boolean' ? value : false };
+    harness.modules[imported.id] = { Z: value => typeof value === 'boolean' ? value : false };
   }
   const hostRecord = bundle.findModules(['aboveHomeActionBarInRail', 'bannersRef:', 'className:"contents"']).filter(record => record.source.length < 50000);
   assert.equal(hostRecord.length, 1, 'Native banner/composer placement host changed');
@@ -190,15 +191,15 @@ export const loadQuotaNative = () => {
   // Resolve the host's transport imports through its actual calls. Their
   // Rspack IDs can change independently of the pure presentation contract.
   const importedCall = node => {
-    const callee = node?.callee?.type === 'SequenceExpression' ? node.callee.expressions.at(-1) : node?.callee;
+    const callee = callTarget(node);
     if (callee?.type !== 'MemberExpression' || callee.object.type !== 'Identifier') return null;
     const imported = bundle.imports(hostRecord[0])[callee.object.name];
     return imported && { ...imported, name: key(callee.property) };
   };
-  const stateReader = host.nodes.filter(node => node.type === 'CallExpression').map(importedCall).find(call => call?.name === 'Ul');
-  assert.ok(stateReader && bundle.exports(bundle.module(stateReader.id)).Ul,
+  const stateReader = host.nodes.filter(node => node.type === 'CallExpression').map(importedCall).find(call => call?.name === 'y');
+  assert.ok(stateReader?.id === 'fo2r' && bundle.exports(bundle.module(stateReader.id)).y,
     'Native host state-read transport export changed');
-  harness.modules[stateReader.id] = { Ul: () => false };
+  harness.modules[stateReader.id] = { y: () => false };
   const lazyCall = ownNodes(hostRecord[0].ast).find(node => node.type === 'CallExpression' &&
     node.arguments[0]?.type === 'ArrowFunctionExpression' && node.arguments[0].async && prop(node.arguments[1], 'errorFallback'));
   const lazyImport = importedCall(lazyCall), lazyRecord = lazyImport && bundle.module(lazyImport.id);

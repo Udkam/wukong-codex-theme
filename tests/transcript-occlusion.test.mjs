@@ -14,7 +14,7 @@ const theme = fs.readFileSync(new URL('../runtime/wukong-codex-theme-background-
 const provenance = JSON.parse(fs.readFileSync(new URL('../docs/native-asar-provenance.json', import.meta.url), 'utf8'));
 const archive = process.env.CODEX_LOCAL_ASAR || path.join(process.env.ProgramFiles || '', 'WindowsApps', provenance.packageDirectoryName, provenance.asarRelativePath);
 const skip = !fs.existsSync(archive) && 'Requires the installed native ASAR; CODEX_LOCAL_ASAR selects an updated client';
-const artifacts = fileURLToPath(new URL('../work/codex-update-20261212/transcript-tests/', import.meta.url));
+const artifacts = fileURLToPath(new URL('../work/native-boundary/transcript-tests/', import.meta.url));
 const attribute = value => value.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
 const marker = 'data-forge-transcript-occlusion';
 const maskProperty = '--forge-transcript-mask';
@@ -60,7 +60,7 @@ const loadNative = () => {
       'The footer CSS module class must come from the installed renderer')
   };
   assert.ok(record.source.includes('--thread-scroll-padding-bottom') && record.source.includes('--thread-scroll-seeded-padding-bottom') &&
-    record.source.includes('16*('), 'The native measured and seeded footer-height interfaces must remain present');
+    record.source.includes('footerScrollGapPx:16') && record.source.includes('footerScrollGapPx:0'), 'The native measured and seeded footer-height interfaces must remain present');
   const primitives = one(bundle.findModules(['"data-composer-surface-variant"', '"data-composer-body"']),
     'The current composer Root/Body presentation remains unique');
   const composerRoot = nativeFunction(primitives, '"data-composer-surface-variant"');

@@ -41,7 +41,7 @@ const legacyTheme = () => {
   const sheet = postcss.parse(theme); let changed = 0;
   sheet.walkRules(rule => {
     if (!rule.selector.includes('data-composer-surface-variant')) return;
-    if (rule.nodes.some(node => node.prop === '--composer-layout-surface-background')) {
+    if (rule.nodes.some(node => node.prop === '--composer-layout-surface-background' && node.value === 'var(--forge-glass-fill)')) {
       rule.selector = ':root.forge-ink-mountain [data-composer-surface-variant]:not([data-composer-surface-variant="inline"])'; changed++;
     } else if (rule.nodes.some(node => node.prop === 'background-image' && node.value === 'var(--forge-glass-highlight)')) {
       rule.selector = ':root.forge-ink-mountain :is([data-composer-surface-variant]:not([data-composer-utility-bar-variant="home"]):not([data-composer-surface-variant="inline"]),[data-composer-utility-bar-variant="home"] > [data-composer-body])'; changed++;
@@ -171,6 +171,66 @@ test('only native painted composer variants receive glass while inline and drag 
     }
     await page.locator('#inline-default-editor').fill('Inline editing still works');
     assert.equal(await page.locator('#inline-default-editor').inputValue(),'Inline editing still works');
+  } finally { await browser.close(); }
+});
+
+test('Dots compositor uses a solid input surface while ordinary and independent inputs retain their paint', { skip: quotaNativeSkip }, async () => {
+  const native = loadQuotaNative();
+  const dotOwners = native.bundle.findModules(['"composer-wrap"', 'composer-disclaimer-above', 'reply-chain-host-open']);
+  assert.equal(dotOwners.length, 1, 'The installed Dots renderer supplies the composer wrapper');
+  const prior = postcss.parse(theme);
+  let removed = 0;
+  prior.walkRules(rule => {
+    if (rule.selector.includes('.messaging-root.messaging-embedded .composer-wrap') &&
+      rule.nodes.some(node => node.prop === '--composer-layout-surface-background')) {
+      rule.remove();
+      removed++;
+    }
+  });
+  assert.equal(removed, 1, 'The negative control removes only the Dots material rule');
+  const sample = (id, variant = 'default', drag = false) => renderCase(native, {
+    id, variant, drag, utility: 'default', layout: 'single-line'
+  }, { section: false });
+  const ids = ['dot', 'dot-opaque', 'dot-secondary', 'dot-inline', 'dot-drag', 'other', 'thread'];
+  const previewDirectory = process.env.WUKONG_DOTS_COMPOSER_PREVIEW_DIRECTORY;
+  const wallpaper = previewDirectory && fs.readFileSync(new URL('../themes/backgrounds/scenery-08.jpg', import.meta.url)).toString('base64');
+  const browser = await chromium.launch({ headless: true });
+  try {
+    for (const mode of ['dark', 'light']) {
+      const page = await browser.newPage({ viewport: { width: 800, height: 920 }, colorScheme: mode });
+      await page.setContent(`<html class="forge-ink-mountain" data-theme="${mode}" data-forge-native-theme="${mode}" data-codex-os="win32" data-codex-window-type="electron" style="color-scheme:${mode}"><style>${native.css}</style><style>
+        body{margin:0}#dots-fixture{padding:24px;width:700px;${wallpaper ? `background:center 60%/cover url(data:image/jpeg;base64,${wallpaper})` : ''}}
+        .sample-message{margin:0 0 18px;padding:8px 14px;border-radius:22px;color:#fff;background:rgba(24,32,40,.76);width:max-content}
+        .fixture-composer{position:relative;margin-bottom:12px} #dots-fixture #dot{margin:0}
+      </style><div id="root"><div class="messaging-root messaging-embedded"><div class="composer-wrap">
+        <div id="dots-fixture"><p class="sample-message">Example conversation</p>${sample('dot')}</div>
+        ${sample('dot-opaque', 'opaque')}${sample('dot-secondary', 'secondary')}${sample('dot-inline', 'inline')}${sample('dot-drag', 'default', true)}
+        </div></div>${sample('other')}<div data-thread-composer-backdrop>${sample('thread')}</div></div></html>`);
+      const style = await page.addStyleTag({ content: prior.toString() });
+      const read = () => page.evaluate(ids => Object.fromEntries(ids.map(id => {
+        const element = document.getElementById(id), style = getComputedStyle(element), rect = element.getBoundingClientRect();
+        const canvas = document.createElement('canvas');
+        const paint = canvas.getContext('2d');
+        paint.fillStyle = style.backgroundColor;
+        paint.fillRect(0, 0, 1, 1);
+        return [id, {
+          alpha: paint.getImageData(0, 0, 1, 1).data[3], backdrop: style.backdropFilter,
+          geometry: [rect.x, rect.y, rect.width, rect.height, style.borderRadius, style.cornerShape],
+          highlight: style.backgroundImage, shadow: style.boxShadow, ink: style.color
+        }];
+      })), ids);
+      const before = await read();
+      await style.evaluate((element, css) => { element.textContent = css; }, theme);
+      const after = await read();
+      for (const id of ['dot', 'dot-opaque', 'dot-secondary']) {
+        assert.ok(before[id].alpha < 255, `${mode}/${id}: the prior Dots surface is transparent`);
+        assert.match(before[id].backdrop, /^blur\(/);
+        assert.deepEqual(after[id], { ...before[id], alpha: 255, backdrop: 'none' }, `${mode}/${id}: only fill opacity and sampling change`);
+      }
+      for (const id of ['dot-inline', 'dot-drag', 'other', 'thread']) assert.deepEqual(after[id], before[id], `${mode}/${id} keeps its existing color and geometry`);
+      if (previewDirectory) await page.locator('#dots-fixture').screenshot({ path: path.join(previewDirectory, `${mode}-dots-composer-paint-fixture-20261214.png`), caret: 'hide' });
+      await page.close();
+    }
   } finally { await browser.close(); }
 });
 

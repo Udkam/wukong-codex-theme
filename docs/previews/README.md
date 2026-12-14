@@ -1,5 +1,21 @@
 # 当前预览
 
+## v0.18.20 侧栏取色（2026-12-15）
+
+使用 Windows Codex 26.1212.2500.0 的扁平侧栏、原生行组件和示例文字生成。每张图并列展示在冷暖两种壁纸上取色的结果。主题默认固定一张壁纸。
+
+| 深色 | 浅色 |
+| --- | --- |
+| ![深色侧栏](dark-sidebar-scene-palette-fixture-20261215.png) | ![浅色侧栏](light-sidebar-scene-palette-fixture-20261215.png) |
+
+## Dots 输入框材质（2026-12-14）
+
+使用 Windows Codex 26.1209.5187.0 的原生输入组件、CSS 和示例内容。深浅两色的 Dots 圆角底板均用主题实色，周围保留壁纸。图片为组件夹具。
+
+| 深色 | 浅色 |
+| --- | --- |
+| ![Dots 深色输入框](dark-dots-composer-paint-fixture-20261214.png) | ![Dots 浅色输入框](light-dots-composer-paint-fixture-20261214.png) |
+
 ## Windows Codex 26.1209.2770.0 普通对话底部（2026-12-12）
 
 从新版安装包提取 `ThreadScrollLayout` 的原生样式，使用实际底部容器结构和示例内容。左列以旧主题规则复现压住壁纸的底部黑条，右列展示修正后的底部。四张图均为组件夹具。

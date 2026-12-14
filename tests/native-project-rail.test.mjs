@@ -5,7 +5,7 @@ import path from 'node:path';
 import postcss from 'postcss';
 import { chromium } from '@playwright/test';
 import { loadQuotaNative, quotaHtml, quotaNativeSkip } from './native-quota-current-helper.mjs';
-import { nodes, ownNodes, prop, text, key, nativeFunction } from './native-bundle-current-helper.mjs';
+import { nodes, ownNodes, prop, text, key, nativeFunction, nativeObject } from './native-bundle-current-helper.mjs';
 
 const theme = fs.readFileSync(new URL('../runtime/wukong-codex-theme-background-v13.css', import.meta.url), 'utf8');
 const element = (tag, props) => ({ tag, props });
@@ -47,10 +47,17 @@ const loadProjectNative = () => {
   const scrollBindings = {};
   const scrollImports = bundle.imports(utility);
   for (const [binding, imported] of Object.entries(scrollImports)) {
-    if (imported.id === 'Wf1j') scrollBindings[binding] = { A: () => ({ formatMessage: message => message.defaultMessage }) };
-    if (imported.id === 'wD9O') scrollBindings[binding] = { dz: () => 'ltr', Ud: value => value };
+    if (imported.id === 'oe1D') scrollBindings[binding] = { A: () => ({ formatMessage: message => message.defaultMessage }) };
+    if (imported.id === 'wD9O') scrollBindings[binding] = { d: () => 'ltr', U: value => value };
     if (imported.id === 'bIvi') scrollBindings[binding] = { K: ref => ref };
   }
+  const focusBinding = prop(scroll.arguments[1], 'onFocusCapture');
+  const focus = ownNodes(utility.ast).find(node => node.type === 'FunctionDeclaration' && node.id.name === focusBinding.name);
+  const scrollIntoView = nodes(focus).find(node => node.type === 'CallExpression' && key(node.callee.property) === 'scrollIntoView');
+  assert.ok(scrollIntoView && nodes(focus).some(node => text(node) === ':focus-visible'), 'Retain native keyboard scroll handling');
+  scrollBindings[focus.id.name] = harness.compile(nativeFunction(utility, focus.start), {
+    [scrollIntoView.arguments[0].name]: nativeObject(utility, scrollIntoView.arguments[0])
+  });
   const renderScroll = harness.compile(scrollFunction, scrollBindings);
   const scrollCall = utilityFunction.nodes.find(call => call.type === 'CallExpression' &&
     call.arguments[0]?.name === scrollFunction.ast.id.name);
