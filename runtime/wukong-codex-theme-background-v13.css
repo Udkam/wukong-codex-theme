@@ -1,4 +1,4 @@
-/* Native paint boundary, audited against desktop 26.1212.2500.0.
+/* Native paint boundary, audited against desktop 26.1212.4238.0.
  * Native fonts and layout are retained. The standalone Recovery banner in the
  * default multiline composer follows its native composer contour tokens.
  * Navigation uses a translucent reading surface matched to the native theme.
@@ -183,6 +183,15 @@
 }
 :root.forge-ink-mountain #root .messaging-root.messaging-embedded .composer-wrap {
   border-bottom-color: transparent !important;
+}
+/* The reply dialog sits over the parent transcript. The rounded card owns
+ * its fill directly, while the full-room variant paints a separate backdrop.
+ * Leave the closed composer host and the transcript's scroll mask alone. */
+:root.forge-ink-mountain #root .messaging-root.messaging-embedded .reply-chain-panel[role="dialog"]:not(.reply-chain-focus-panel),
+:root.forge-ink-mountain #root .messaging-root.messaging-embedded .reply-chain-panel[role="dialog"] > .reply-chain-backdrop {
+  background-color: rgb(from var(--forge-glass-fill) r g b / 1) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 /* SearchablePageLayout gives its toolbar shell a titlebar inset variable.
  * Its ::before owns the fill; the variable and sticky state identify that

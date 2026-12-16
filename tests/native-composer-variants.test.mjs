@@ -235,6 +235,110 @@ test('Dots compositor uses a solid input surface while ordinary and independent 
 });
 
 
+test('Dots reply panels occlude the parent transcript while preserving the native card and composer', { skip: quotaNativeSkip }, async () => {
+  const native = loadQuotaNative();
+  const owners = native.bundle.findModules(['reply-chain-host-open', 'reply-chain-composer', 'messages-scroll reply-chain-transcript']);
+  assert.equal(owners.length, 1);
+  const tokens = new Set(nodes(owners[0].ast).map(text));
+  const card = 'border border-default bg-surface-elevated-secondary shadow-2xl';
+  const backdrop = 'reply-chain-backdrop pointer-events-auto absolute inset-0 -z-1';
+  for (const token of ['reply-chain-host reply-chain-host-open', 'reply-chain-container', 'reply-chain-panel', 'dialog',
+    'reply-chain-header', 'reply-chain-focus-panel', 'messages-scroll reply-chain-transcript', 'reply-chain-composer', card, backdrop]) {
+    assert.ok(tokens.has(token), `The installed Dots reply owner changed: ${token}`);
+  }
+  const prior = postcss.parse(theme);
+  prior.walkRules(rule => { if (rule.selector.includes('.reply-chain-panel')) rule.remove(); });
+  const composer = renderCase(native, { id: 'reply', variant: 'default', utility: 'default', layout: 'single-line' }, { section: false });
+  const preview = process.env.WUKONG_DOTS_REPLY_PREVIEW_DIRECTORY;
+  const wallpaper = preview && fs.readFileSync(new URL('../themes/backgrounds/scenery-08.jpg', import.meta.url)).toString('base64');
+  const browser = await chromium.launch({ headless: true });
+  try {
+    for (const mode of ['dark', 'light']) {
+      const width = mode === 'dark' ? 844 : 680;
+      const page = await browser.newPage({ viewport: { width, height: 396 }, colorScheme: mode });
+      await page.setContent(`<!doctype html><html class="forge-ink-mountain ${mode}" data-theme="${mode}" data-forge-native-theme="${mode}"
+        data-forge-background-ready="true" data-codex-os="win32" data-codex-window-type="electron" style="color-scheme:${mode}">
+        <style>${native.css}</style><style>
+          #stage{height:100vh;--reply-chain-viewport-height:100vh;--messaging-outgoing-background:#0079be;--messaging-outgoing-foreground:white}
+          #parent{position:absolute;inset:0}
+          .message-list{padding-inline:24px} .message-bubble{border-radius:var(--message-bubble-radius)}
+          .composer-wrap{padding:0 12px 12px} #close{font-size:20px} .stamp{text-align:center;font-size:13px;margin-bottom:12px}
+        </style><div id="root"><div class="messaging-root messaging-embedded"><div id="stage" class="thread-pane">
+          <div id="parent"></div><div class="conversation-footer"><div class="reply-chain-host reply-chain-host-open">
+            <div role="dialog" class="reply-chain-container reply-chain-panel ${card}">
+              <div class="reply-chain-header"><button id="close" class="pointer-events-auto" aria-label="Close">×</button></div>
+              <div class="messages-scroll reply-chain-transcript" data-role="reply-chain-scroll">
+                <div class="message-list"><div class="stamp">今天 12:17</div>
+                  <div class="message-row"><div class="message-bubble">周末去看日出吧。山顶的观景台早上六点开放。</div></div>
+                  <div class="message-row self"><div class="message-bubble">好，我们山脚见。</div></div>
+                  <div class="message-row"><div class="message-bubble">记得带件外套，山上风大。</div></div>
+                </div>
+              </div><div class="reply-chain-composer"><div class="composer-wrap">${composer}</div></div>
+            </div></div></div></div></div></div></html>`);
+      const sheet = await page.addStyleTag({ content: prior.toString() });
+      const panel = page.locator('.reply-chain-panel'), parent = page.locator('#parent');
+      const geometry = await panel.boundingBox();
+      const radius = await panel.evaluate(el => getComputedStyle(el).borderRadius);
+      assert.ok(geometry.width > 500 && geometry.height > 200 && parseFloat(radius) > 0);
+      const sample = async color => {
+        await parent.evaluate((el, value) => { el.style.background = value; }, color);
+        const { x, y, width, height } = await panel.boundingBox();
+        // Compare every pixel inside the rounded edges, including the header, rows and input.
+        const clip = { x: x + 16, y: y + 16, width: width - 32, height: height - 32 };
+        return PNG.sync.read(await page.screenshot({ clip, caret: 'hide' })).data;
+      };
+      const backgroundDelta = async () => {
+        const black = await sample('black'), white = await sample('white');
+        assert.equal(black.length, white.length);
+        return white.reduce((max, channel, index) => Math.max(max, Math.abs(channel - black[index])), 0);
+      };
+      const checkCover = async surface => {
+        const paint = await surface.evaluate(el => {
+          const style = getComputedStyle(el), canvas = document.createElement('canvas').getContext('2d');
+          canvas.fillStyle = style.backgroundColor;
+          canvas.fillRect(0, 0, 1, 1);
+          return [canvas.getImageData(0, 0, 1, 1).data[3], style.opacity, style.backdropFilter];
+        });
+        assert.deepEqual(paint, [255, '1', 'none']);
+        // Chromium can round the text input by one channel level even on two identical black frames.
+        const delta = await backgroundDelta();
+        assert.ok(delta <= 1, `${mode}: parent transcript changed the reply panel by ${delta} levels`);
+      };
+      assert.ok(await backgroundDelta() > 40, `${mode}: reproduce prior bleed-through`);
+      await sheet.evaluate((el, css) => { el.textContent = css; }, theme);
+      assert.deepEqual(await panel.boundingBox(), geometry);
+      assert.equal(await panel.evaluate(el => getComputedStyle(el).borderRadius), radius);
+      await checkCover(panel);
+      await page.locator('#close').click({ trial: true });
+      await page.locator('#reply-editor').fill('明早见。');
+      assert.equal(await page.locator('#reply-editor').inputValue(), '明早见。');
+      await page.locator('#reply-editor').blur();
+      if (preview) {
+        await parent.evaluate((el, image) => { el.style.background = `center 60%/cover url(data:image/jpeg;base64,${image})`; }, wallpaper);
+        await page.locator('#reply-send').evaluate(button => { button.textContent = '发送'; });
+        await page.screenshot({ path: path.join(preview, `${mode}-dots-reply-paint-fixture-20261216.png`) });
+      }
+      const scrolled = await panel.locator('.reply-chain-transcript').evaluate(el => {
+        const row = el.querySelector('.message-row');
+        for (let i = 0; i < 10; i++) row.parentNode.append(row.cloneNode(true));
+        el.scrollTop = el.scrollHeight;
+        return el.scrollTop > 0;
+      });
+      assert.ok(scrolled);
+      await checkCover(panel);
+      await panel.evaluate((el, backdrop) => {
+        el.className = 'reply-chain-container reply-chain-panel reply-chain-focus-panel';
+        el.prepend(Object.assign(document.createElement('div'), { className: backdrop }));
+      }, backdrop);
+      for (const redesign of [false, true]) {
+        await panel.evaluate((el, active) => el.toggleAttribute('data-activity-redesign', active), redesign);
+        await checkCover(panel.locator('.reply-chain-backdrop'));
+      }
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
 // Restore only the last release's obsolete home-marker highlight selector.
 // All native DOM, radius decisions, material variables and filters remain.
 const withoutComposerHighlights = current => {

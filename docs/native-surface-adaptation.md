@@ -46,6 +46,10 @@
 
 设置可点击行由 data-settings-search-entry 与原生 hover token 关联；26.1120.5083.0 已撤去原自定义规则入口，通用反馈回归改由真实 security-linked-apps 的同一 clickable Row caller 承担，导入历史的按钮带有 import-history- 前缀的 aria-controls。主题只在 data-settings-panel／data-settings-search-root 内给这两类行映射较淡的悬停底色，深色为 rgba(183,205,224,.055)，浅色为 rgba(76,107,132,.035)。整行反馈沿用原生 hover 状态，原生图标、分隔线、圆角、键盘焦点轮廓和事件继续由组件控制。鼠标反馈只更换底色，强制色彩模式使用原生颜色。
 
+## Dots 回复面板（2026-12-16，v140）
+
+Windows Codex 26.1212.4238.0 在展开回复时给 `.reply-chain-container` 添加 `.reply-chain-panel` 和 `role="dialog"`。常规回复卡片会命中通用玻璃弹窗规则，全屏回复则用直接子节点 `.reply-chain-backdrop` 绘制遮罩。仅在嵌入式 Dots 内为各自的绘制节点设置实色、关闭背景采样。关闭后的容器、消息滚动蒙版、输入框和其他弹窗仍由各自的规则控制。
+
 ## 侧栏取色、窗口菜单与 Dots（2026-12-15，v139）
 
 Windows Codex 26.1212.2500.0 的停靠侧栏由 `aside.app-shell-left-panel` 内最外层的 `[data-sidebar-navigation-root].sidebar-navigation` 绘制。新版省略了旧的外观属性，使用 `data-sidebar-flat`。导航前景色单独映射到 `nav.sidebar-foreground`。设置、目录与 Activity 保留各自的材质。
