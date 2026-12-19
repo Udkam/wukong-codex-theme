@@ -255,6 +255,9 @@ test('active paint sheet preserves geometry and scopes ink to navigation and dar
     ['mask-repeat', 'no-repeat']
   ]);
   const transcriptMaskSeen = new Set();
+  const dotsTranscript = `:root.forge-ink-mountain #root .messaging-root.messaging-embedded main.thread-pane:has(> .conversation-footer .composer-wrap [data-composer-surface-variant])
+  .conversation-viewport > .messages-scroll:not(.reply-chain-transcript)`;
+  let dotsInsetSeen = false;
   const quotaContourSelector = `:root.forge-ink-mountain [data-codex-composer-root]:has(
   [data-composer-layout="multiline"][data-composer-radius-variant="default"][data-composer-surface-variant="default"]
 ) aside[role="status"][aria-live="polite"]:is([class^="banner-"], [class*=" banner-"]):not(:is(
@@ -278,11 +281,20 @@ test('active paint sheet preserves geometry and scopes ink to navigation and dar
   const sidebarHoverSeen = new Set();
   const navigationHoverSelector = `:root.forge-ink-mountain .sidebar-navigation nav:is([class^="Navigation-"], [class*=" Navigation-"]) .sidebar-item:is(
   [class~="hover:bg-secondary-ghost-hover"],
-  [class~="hover:before:bg-secondary-ghost-hover"]
+  [class~="hover:before:bg-secondary-ghost-hover"],
+  [class~="data-[state=open]:bg-secondary-ghost-hover"],
+  [class~="data-[state=open]:before:bg-secondary-ghost-hover"]
 ):not([data-app-action-sidebar-project-row], [data-app-action-sidebar-thread-row], [data-file-drop-active="true"], [class~="bg-text-info/10"], [class~="bg-text-accent/10"], [data-activity-sidebar-host] *)`;
   let navigationHoverSeen = false;
   postcss.parse(theme).walkDecls(d => {
     const s = d.parent.selector || '';
+    if (s === dotsTranscript) {
+      assert.equal(d.prop, 'clip-path');
+      assert.equal(d.value, 'inset(0 0 var(--thread-composer-bottom-inset, 0px))');
+      assert.ok(!d.important && !dotsInsetSeen);
+      dotsInsetSeen = true;
+      return;
+    }
     // This owned transcript marker is the only mask exception. Native geometry,
     // scrollport/footer, fonts and all other client masks remain protected.
     if (s === transcriptMaskSelector) {
@@ -326,7 +338,7 @@ test('active paint sheet preserves geometry and scopes ink to navigation and dar
     const conversation = s.split(',').every(selector => selector.includes('[data-forge-native-theme="dark"]') && /\[data-thread-find-target="conversation"\]|\.messaging-root\.messaging-embedded \.messages-scroll/.test(selector));
     if (conversation && ['--color-text-secondary','--color-text-tertiary'].includes(d.prop)) return;
     if (s.includes('[data-forge-native-theme="dark"]') && s.includes('[data-markdown-text-style="assistant-message"] a') && d.prop === 'color') return;
-    if ((s.startsWith(':root.forge-ink-mountain [data-app-shell-frame][data-app-shell-application-menu-bar="true"] > .h-toolbar-sm[class~="bg-(--header-tint)"]') ||
+    if ((s.startsWith(':root.forge-ink-mountain [data-app-shell-frame][data-app-shell-application-menu-bar="true"] > [class~="bg-(--header-tint)"][class~="[-webkit-app-region:drag]"]') ||
       s === ':root.forge-ink-mountain [data-sidebar-navigation-root][data-sidebar-flat] nav.sidebar-foreground [data-app-action-sidebar-section-heading]') &&
       ['--color-text-secondary', '--color-text-tertiary'].includes(d.prop) && d.important) return;
     if (s === ':root.forge-ink-mountain [data-sidebar-navigation-root].sidebar-navigation:not([data-activity-sidebar-host]) nav.sidebar-foreground' &&
@@ -352,6 +364,7 @@ test('active paint sheet preserves geometry and scopes ink to navigation and dar
   });
   assert.deepEqual([...transcriptMaskSeen].sort(), [...transcriptMaskValues.keys()].sort(),
     'Only the five owned transcript mask declarations are permitted');
+  assert.ok(dotsInsetSeen, 'Only the embedded Dots transcript clips the native bottom inset');
   assert.deepEqual([...quotaContourSeen].sort(), [...quotaContourValues.keys()].sort(),
     'The bounded quota contour rule retains both native variable declarations');
   assert.deepEqual([...sidebarHoverSeen].sort(), sidebarHoverTokens, 'Native hover tokens stay in the bounded row rule');
@@ -391,7 +404,7 @@ test('current client CSS: native geometry/semantic colours, home paint boundarie
     for (const id of ['chat','work']) {
       assert.equal(after.find(x => x.id === id).bg, before.find(x => x.id === id).bg, `${id} layout root must not gain a rectangle`);
       const v = await page.locator(`#${id} > [data-composer-body]`).evaluate(e => ({bg:getComputedStyle(e).backgroundColor,image:getComputedStyle(e).backgroundImage}));
-      assert.match(v.bg, /31, 30, 26/);
+      assert.equal(v.bg, 'rgba(64, 76, 88, 0.72)');
       assert.match(v.image, /linear-gradient/);
     }
     // The original preview remains unchanged until it has the current native

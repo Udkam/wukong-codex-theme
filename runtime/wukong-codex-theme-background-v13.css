@@ -1,4 +1,4 @@
-/* Native paint boundary, audited against desktop 26.1212.4238.0.
+/* Native paint boundary, audited against desktop 26.1215.4371.0.
  * Native fonts and layout are retained. The standalone Recovery banner in the
  * default multiline composer follows its native composer contour tokens.
  * Navigation uses a translucent reading surface matched to the native theme.
@@ -184,10 +184,18 @@
 :root.forge-ink-mountain #root .messaging-root.messaging-embedded .composer-wrap {
   border-bottom-color: transparent !important;
 }
-/* The reply dialog sits over the parent transcript. The rounded card owns
- * its fill directly, while the full-room variant paints a separate backdrop.
- * Leave the closed composer host and the transcript's scroll mask alone. */
-:root.forge-ink-mountain #root .messaging-root.messaging-embedded .reply-chain-panel[role="dialog"]:not(.reply-chain-focus-panel),
+/* The main transcript extends through the footer. Clip only the native
+ * bottom inset below its input. Do not replace the header's scroll mask or
+ * change the scroll range, reply history, scrollbar width or footer hit area. */
+:root.forge-ink-mountain #root .messaging-root.messaging-embedded main.thread-pane:has(> .conversation-footer .composer-wrap [data-composer-surface-variant])
+  .conversation-viewport > .messages-scroll:not(.reply-chain-transcript) {
+  clip-path: inset(0 0 var(--thread-composer-bottom-inset, 0px));
+}
+/* A reply now uses a transparent grid with a rounded sheet and a sibling
+ * composer. Only paint the surface, never the square positioning grid.
+ * The full-room variant still owns its backdrop independently. */
+:root.forge-ink-mountain #root .messaging-root.messaging-embedded .reply-chain-panel[role="dialog"] > .reply-chain-sheet,
+:root.forge-ink-mountain #root .messaging-root.messaging-embedded .reply-chain-panel[role="dialog"].bg-surface-elevated-secondary:not(:has(> .reply-chain-sheet)),
 :root.forge-ink-mountain #root .messaging-root.messaging-embedded .reply-chain-panel[role="dialog"] > .reply-chain-backdrop {
   background-color: rgb(from var(--forge-glass-fill) r g b / 1) !important;
   backdrop-filter: none !important;
@@ -426,7 +434,7 @@
  * outer navigation paints. The floating aside already owns a separate surface. */
 :root.forge-ink-mountain aside.app-shell-left-panel:is([data-app-shell-left-panel-appearance="default"], :not([data-app-shell-left-panel-appearance]))
   .sidebar-navigation:not(.sidebar-navigation .sidebar-navigation):not(
-    [data-activity-sidebar-host], [data-sidebar-navigation-root]:has(section.font-openai-sans[aria-label])
+    [data-activity-sidebar-host], [data-sidebar-navigation-root]:has(section[aria-label].flex-col.overflow-hidden):not(:has(nav.sidebar-foreground))
   ) {
   background-color: var(--forge-navigation-fill) !important;
   background-image: none !important;
@@ -436,7 +444,8 @@
 @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
   :root.forge-ink-mountain[data-forge-scene] aside.app-shell-left-panel:is([data-app-shell-left-panel-appearance="default"], :not([data-app-shell-left-panel-appearance]))
     [data-sidebar-navigation-root].sidebar-navigation:not(.sidebar-navigation .sidebar-navigation):not(
-      [data-activity-sidebar-host], :has(section.font-openai-sans[aria-label], [data-settings-nav-scroll-container])
+      [data-activity-sidebar-host], :has(section[aria-label].flex-col.overflow-hidden):not(:has(nav.sidebar-foreground)),
+      :has([data-settings-nav-scroll-container])
     ) {
     background-color: var(--forge-conversation-fill) !important;
     background-image: var(--forge-conversation-shade) !important;
@@ -489,7 +498,7 @@
 /* The Windows application menu is a direct sibling of the workspace.
  * Never paint the identically tinted strip inside a floating sidebar. */
 @media (forced-colors: none) {
-  :root.forge-ink-mountain [data-app-shell-frame][data-app-shell-application-menu-bar="true"] > .h-toolbar-sm[class~="bg-(--header-tint)"],
+  :root.forge-ink-mountain [data-app-shell-frame][data-app-shell-application-menu-bar="true"] > [class~="bg-(--header-tint)"][class~="[-webkit-app-region:drag]"],
   :root.forge-ink-mountain :is([class^="ApplicationMenuTopBar-"], [class*=" ApplicationMenuTopBar-"]) {
     background-color: var(--forge-shell-fill) !important;
     background-image: none !important;
@@ -606,6 +615,12 @@
  * nested translucent backdrops create bands and leak text through that cap.
  * Corners, clipping, sticky positions and pseudo-element geometry stay native.
  */
+/* Standalone docked summaries can be shorter than their pane. Continue
+ * the same opaque tint into the empty space, excluding floating islands,
+ * file viewers and the separate resize/positioning controls. */
+:root.forge-ink-mountain #root aside[data-app-shell-focus-area="right-panel"]:not([inert], [aria-hidden="true"]):has(
+  [data-summary-panel-variant]:not(.rounded-2xl)
+),
 :root.forge-ink-mountain [data-summary-panel-variant] {
   background-color: var(--forge-summary-fill) !important;
   background-image: none !important;

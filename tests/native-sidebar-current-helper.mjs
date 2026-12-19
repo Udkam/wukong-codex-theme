@@ -27,7 +27,7 @@ export function sidebarOwners(bundle) {
   const dockedClass = one(all.map(text).filter(value => value.startsWith('app-shell-left-panel pointer-events-auto ')), 'docked aside');
   assert.ok(all.some(n => isJsx(n) && key(n.arguments[0]?.property) === 'aside' &&
     key(prop(n.arguments[1], 'className')?.property) === 'asideClass'));
-  const menuClass = one(all.map(text).filter(value => value.includes('h-toolbar-sm') && value.includes('bg-(--header-tint)') &&
+  const menuClass = one(all.map(text).filter(value => value.includes('bg-(--header-tint)') &&
     value.includes('-webkit-app-region:drag')), 'application menu');
   const floating = one(all.filter(n => isJsx(n) && text(prop(n.arguments[1], 'data-testid')) === 'app-shell-floating-left-panel'), 'floating host');
   const floatingAside = one(nodes(prop(floating.arguments[1], 'children')).filter(n => isJsx(n) && text(n.arguments[0]) === 'aside' &&
@@ -56,7 +56,9 @@ export function sidebarOwners(bundle) {
     text(prop(n.arguments[1], 'surface')) === 'sidebar'), 'Activity entry uses the sidebar variant of the shared list');
   const activityClass = one(ownNodes(activityOwner.ast).filter(n => n.type === 'AssignmentExpression' &&
     n.left.name === prop(section.arguments[1], 'className').name).flatMap(n => nodes(n.right).map(text))
-    .filter(value => value.split(' ').includes('font-openai-sans')), 'activity class');
+    .filter(value => ['flex-col', 'overflow-hidden'].every(token => value.split(' ').includes(token))), 'activity class');
+  assert.ok(ownNodes(activityOwner.ast).some(n => isJsx(n) && prop(n.arguments[1], 'data-activity-inline-preview')),
+    'The activity section still owns the native preview list');
   const result = { shell, owner, navClass, navigationClass, dockedClass, floatingClass, activityClass, menuClass };
   cache.set(bundle, result);
   return result;

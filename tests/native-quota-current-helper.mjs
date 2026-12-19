@@ -115,15 +115,15 @@ export const loadQuotaNative = () => {
   const contextFactories = ownNodes(visibilityRecord.ast).filter(node => node.type === 'VariableDeclarator' &&
     node.init?.type === 'CallExpression' && key(callTarget(node.init)?.property) === 'createContext');
   assert.ok(visibilityExports[visibilityImport.exportName] && contextFactories.length === Object.keys(visibilityExports).length &&
-    Object.values(visibilityImports).every(imported => imported.id === 'AVZA') &&
+    Object.values(visibilityImports).every(imported => imported.id === 'PsLZ') &&
     Object.values(visibilityExports).every(value => contextFactories.some(factory => factory.id.name === value.name)),
   'Visible-surface dependency must remain a React-context-only presentation module');
   const requireName = visibilityRecord.ast.params[2].name;
   assert.ok(ownNodes(visibilityRecord.ast).filter(node => node.type === 'CallExpression').every(call =>
-    call.callee.name === requireName && text(call.arguments[0]) === 'AVZA' ||
+    call.callee.name === requireName && text(call.arguments[0]) === 'PsLZ' ||
     call.callee.object?.name === requireName && key(call.callee.property) === 'd' ||
     key(callTarget(call)?.property) === 'createContext' &&
-    visibilityImports[callTarget(call).object.name]?.id === 'AVZA' && call.arguments.length === 1 &&
+    visibilityImports[callTarget(call).object.name]?.id === 'PsLZ' && call.arguments.length === 1 &&
       (call.arguments[0].type === 'Literal' || call.arguments[0].type === 'UnaryExpression' && call.arguments[0].operator === '!' &&
         call.arguments[0].argument.type === 'Literal')),
   'The visible-surface context module must not execute transport or business calls');
@@ -131,7 +131,12 @@ export const loadQuotaNative = () => {
   const defaults = composerRoot.nodes.find(node => node.type === 'MemberExpression' && key(node.property) === 'DefaultsProvider');
   assert.equal(defaults?.object.type, 'MemberExpression', 'Native composer tooltip-defaults boundary changed');
   const defaultsImport = bundle.imports(composerRecord[0])[defaults.object.object.name];
-  const defaultsRecord = bundle.module(defaultsImport.id), defaultsExport = bundle.exports(defaultsRecord)[key(defaults.object.property)];
+  // The current shell re-exports Tooltip. Audit the actual provider without
+  // running either the forwarding module or the tooltip factory.
+  const facade = bundle.module(defaultsImport.id), exported = bundle.exports(facade)[key(defaults.object.property)];
+  const forwarded = exported?.type === 'MemberExpression' && bundle.imports(facade)[exported.object.name];
+  const defaultsRecord = forwarded ? bundle.module(forwarded.id) : facade;
+  const defaultsExport = forwarded ? bundle.exports(defaultsRecord)[key(exported.property)] : exported;
   const defaultsProvider = nodes(defaultsRecord.ast).find(node => node.type === 'AssignmentExpression' &&
     node.left.type === 'MemberExpression' && node.left.object.name === defaultsExport?.name && key(node.left.property) === 'DefaultsProvider');
   assert.ok(defaultsProvider && !nodes(defaultsProvider.right).some(node => node.type === 'CallExpression' &&

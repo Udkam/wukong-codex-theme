@@ -47,9 +47,9 @@ const loadProjectNative = () => {
   const scrollBindings = {};
   const scrollImports = bundle.imports(utility);
   for (const [binding, imported] of Object.entries(scrollImports)) {
-    if (imported.id === 'oe1D') scrollBindings[binding] = { A: () => ({ formatMessage: message => message.defaultMessage }) };
+    if (imported.id === 'Wm8S') scrollBindings[binding] = { w: () => ({ formatMessage: message => message.defaultMessage }) };
     if (imported.id === 'wD9O') scrollBindings[binding] = { d: () => 'ltr', U: value => value };
-    if (imported.id === 'bIvi') scrollBindings[binding] = { K: ref => ref };
+    if (imported.id === 'Fx3v') scrollBindings[binding] = { r: event => !!(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) };
   }
   const focusBinding = prop(scroll.arguments[1], 'onFocusCapture');
   const focus = ownNodes(utility.ast).find(node => node.type === 'FunctionDeclaration' && node.id.name === focusBinding.name);
@@ -99,7 +99,7 @@ const markup = native => {
     // The source renderer publishes radiusVariant, clipping and density as well
     // as isHome. Capture that actual Provider value before rendering its Body;
     // a partial handmade context silently omits the native rounded-surface class.
-    const jsxTransport = harness.modules.ABep, originalJsx = jsxTransport.jsx;
+    const jsxTransport = harness.jsx, originalJsx = jsxTransport.jsx;
     let actualContext;
     jsxTransport.jsx = (tag, props) => {
       if (tag === composerContext) actualContext = props.value;

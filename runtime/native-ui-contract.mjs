@@ -1,5 +1,5 @@
 /*
- * Native DOM contracts, audited against the packaged 26.1111.9664 UI. Data attributes
+ * Native DOM contracts, audited against the packaged 26.1215.4371.0 UI. Data attributes
  * describe ownership; utility classes are only retained as bounded fallbacks.
  * Keep this module dependency-free: the factory is serialized into the client.
  */
@@ -13,7 +13,7 @@ export const NATIVE_UI_SELECTORS = Object.freeze({
   sidebar: 'aside[data-app-shell-left-panel-appearance], aside.app-shell-left-panel',
   floatingSidebar: 'aside[data-testid="app-shell-floating-left-panel"], [data-testid="app-shell-floating-left-panel"] > aside',
   navigation: '.sidebar-navigation',
-  activityNavigation: '[data-sidebar-navigation-root].sidebar-navigation:has(section.font-openai-sans[aria-label])',
+  activityNavigation: '[data-sidebar-navigation-root].sidebar-navigation:has(section[aria-label].flex-col.overflow-hidden):not(:has(nav.sidebar-foreground))',
   settings: '[data-settings-panel], .settings-dialog',
   catalogHeader: '[data-sticky][style*="--app-shell-titlebar-left-inset"]',
   conversation: '[data-thread-find-target="conversation"]',

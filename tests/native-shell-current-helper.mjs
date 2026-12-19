@@ -102,34 +102,48 @@ export const loadNativeShell = (options = {}) => {
   const mainCall = one(nodes(workspaceRecord.ast).filter(node => node.type === 'CallExpression' && prop(node.arguments[1], 'data-app-shell-main-pane')),
     'Native main pane renderer changed');
   const layout = nativeFunction(workspaceRecord, mainCall.start);
-  const mainBinding = one(layout.nodes.filter(node => node.type === 'AssignmentExpression' && node.right === mainCall), 'Native main-content result binding changed');
+  // The pane is now inlined into the workspace. The desktop renderer gets
+  // workspace, pane and main classes from one shared layout function.
   const wrapperCall = one(layout.nodes.filter(node => node.type === 'CallExpression' && text(node.arguments[0]) === 'div' &&
-    prop(node.arguments[1], 'children')?.type === 'ArrayExpression' && prop(node.arguments[1], 'children').elements[0]?.name === mainBinding.left.name),
-  'Native main-content direct wrapper changed');
+    prop(node.arguments[1], 'children')?.elements?.[0] === mainCall), 'Native main-content direct wrapper changed');
+  const paintedMain = one(layout.nodes.filter(node => node.type === 'CallExpression' &&
+    text(prop(node.arguments[1], 'data-app-shell-main-surface')) === 'default'), 'Native painted main renderer changed');
   const wrapperClass = prop(wrapperCall.arguments[1], 'className');
-  assert.equal(wrapperClass.type, 'Identifier');
-  const wrapperClasses = value(assignment(layout, wrapperClass.name, node => node?.type === 'CallExpression'));
+  for (const [call, member] of [[wrapperCall, 'workspaceClass'], [mainCall, 'paneClass'], [paintedMain, 'surfaceClass']]) {
+    const field = prop(call.arguments[1], 'className');
+    assert.equal(key(field.property), member);
+    assert.equal(field.object.name, wrapperClass.object.name);
+  }
+  const alias = value(assignment(layout, wrapperClass.object.name, node => node?.type === 'Identifier'));
+  const generator = value(assignment(layout, alias.name, node => node?.type === 'ConditionalExpression' &&
+    node.alternate.type === 'CallExpression')).alternate;
+  const desktop = value(assignment(layout, generator.arguments[0].name, node => !!prop(node, 'hasWorkspaceTabChrome')));
+  const browserFlag = prop(desktop, 'isBrowserWindow');
+  assert.ok(browserFlag?.operator === '!' && browserFlag.argument.value === 1);
+  const classModule = bundle.module(bundle.imports(workspaceRecord)[generator.callee.object.name].id);
+  const factory = bundle.exports(classModule)[key(generator.callee.property)];
+  const body = { nodes: nodes(factory) };
+  const result = one(body.nodes.filter(node => prop(node, 'workspaceClass') && prop(node, 'paneClass')), 'Native layout return changed');
+  const classes = field => value(assignment(body, prop(result, field).name, node => node?.type === 'CallExpression'));
+  const wrapperClasses = classes('workspaceClass');
   const base = text(wrapperClasses.arguments[0]);
   assert.ok(base.split(' ').includes('isolate') && base.split(' ').includes('overflow-hidden'), 'Native main wrapper geometry changed');
   const before = one(wrapperClasses.arguments.filter(node => text(node.right).includes('electron:before:bg-surface')),
     'Native main wrapper pseudo paint branch changed');
-  assert.equal(before.type, 'LogicalExpression');
-  assert.equal(before.left.type, 'LogicalExpression');
-  assert.equal(before.left.left.type, 'UnaryExpression');
-  assert.equal(before.left.left.operator, '!');
-  assert.equal(before.left.left.argument.type, 'Identifier');
-  assert.equal(before.left.right.type, 'Identifier');
+  const flags = name => one(factory.body.body.filter(n => n.type === 'VariableDeclaration').flatMap(n => n.declarations)
+    .filter(n => n.id.type === 'ObjectPattern').flatMap(n => n.id.properties).filter(p => key(p.key) === name).map(p => p.value.name), 'Native layout flag changed: ' + name);
+  const browser = flags('isBrowserWindow'), surface = flags('hasPageSurface'), tabs = flags('hasWorkspaceTabChrome');
   const beforeClasses = text(before.right);
-  const mainClasses = text(value(assignment(layout, prop(mainCall.arguments[1], 'className').name,
-    node => node?.type === 'CallExpression')).arguments[0]);
-  const paintedMain = one(layout.nodes.filter(node => node.type === 'CallExpression' &&
-    text(prop(node.arguments[1], 'data-app-shell-main-surface')) === 'default'), 'Native painted main renderer changed');
-  const paintedMainClasses = value(assignment(layout, prop(paintedMain.arguments[1], 'className').name,
-    node => node?.type === 'CallExpression' && node.arguments.some(item => text(item).includes('relative isolate flex'))))
-    .arguments.map(text).filter(Boolean).join(' ');
+  for (const isBrowser of [true, false]) for (const page of [true, false]) for (const unified of [true, false]) {
+    assert.equal(Boolean(evaluate(before, { [browser]: isBrowser, [surface]: page, [tabs]: unified })), !isBrowser && !page && unified);
+  }
+  const mainClasses = text(classes('paneClass').arguments[0]);
+  const mainPaint = one(body.nodes.filter(node => prop(node, 'surfaceClass')), 'Native main paint map changed');
+  const paintedMainClasses = prop(mainPaint, 'surfaceClass').arguments.map(text).filter(Boolean).join(' ');
+  assert.ok(paintedMainClasses.includes('relative isolate flex'));
   const renderWrapper = ({ hasPageSurface = false, unifiedTabs = true, children = null } = {}) => ({ tag: 'div', props: {
-    className: [base, evaluate(before, { [before.left.left.argument.name]: hasPageSurface, [before.left.right.name]: unifiedTabs })].filter(Boolean).join(' '),
-    children: { tag: 'div', props: { 'data-app-shell-main-pane': true, children } }
+    className: [base, evaluate(before, { [browser]: false, [surface]: hasPageSurface, [tabs]: unifiedTabs })].filter(Boolean).join(' '),
+    children: { tag: 'div', props: { 'data-app-shell-main-pane': true, className: mainClasses, children } }
   } });
   const cssAssets = [...new Set([...bundle.baseStylesheets(), ...bundle.stylesheetAssets(['electron\\:before\\:bg-surface']),
     ...bundle.stylesheetAssets(['rounded-s-xl-base'])])];
@@ -161,8 +175,8 @@ export const loadNativeShell = (options = {}) => {
   const fadeParentClasses = one(layout.nodes.map(text).filter(name =>
     name.includes('[--app-shell-content-fade-height:--spacing(4)]') && name.includes('[--app-shell-content-fade:linear-gradient(')),
   'Native main layout must configure the top fade gradient on its parent');
-  const fadeInactiveClass = one(layout.nodes.map(text).filter(name => name === '[&_[data-app-shell-fade]]:opacity-0'),
-  'Native main layout must retain its inactive fade opacity');
+  const fadeInactiveClass = one(layout.nodes.map(text).filter(name => name === '[&_[data-app-shell-fade]]:hidden'),
+  'Native main layout must hide its inactive fade');
   assert.ok(layout.nodes.some(node => node.type === 'CallExpression' && node.arguments[0]?.name === fadeOwner.ast.id.name &&
     prop(node.arguments[1], 'hidden')),
     'Native main layout no longer consumes the top fade renderer');

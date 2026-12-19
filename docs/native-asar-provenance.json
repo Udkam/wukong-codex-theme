@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
   "packageName": "OpenAI.Codex",
-  "packageVersion": "26.1212.4238.0",
-  "packageDirectoryName": "OpenAI.Codex_26.1212.4238.0_x64__2p2nqsd0c76g0",
+  "packageVersion": "26.1215.4371.0",
+  "packageDirectoryName": "OpenAI.Codex_26.1215.4371.0_x64__2p2nqsd0c76g0",
   "asarRelativePath": "app/resources/webview.asar",
-  "sizeBytes": 437013672,
-  "sha256": "E40EEADCDB710DD4539E6DBA7D788191008DCCB8251019291DA2C30E8DB407DA",
+  "sizeBytes": 447089045,
+  "sha256": "E0F9CEF95E44DF62EE91C41CFE5B78B6FBD17BA1945DA8918BCB6EA2B2276DB9",
   "shellArchive": {
     "asarRelativePath": "app/resources/app.asar",
-    "sizeBytes": 29280957,
-    "sha256": "3037E1C0B361F13E5150AF8FC0D64C103A85C821971F241EAA36A46A83EF8023",
-    "internalPackageVersion": "26.1212.32238"
+    "sizeBytes": 29486106,
+    "sha256": "51CAB95D3B1654037425FF5E08DAF706F14D0DFE9504F4F29581020720AE9615",
+    "internalPackageVersion": "26.1215.40051"
   },
-  "capturedAt": "2026-12-16",
-  "captureMode": "read-only audit of the installed renderer archive and separate Electron shell"
+  "capturedAt": "2026-12-19",
+  "captureMode": "read-only audit of staged Windows package renderer and separate Electron shell"
 }

@@ -2,17 +2,17 @@
 
 为 Windows Codex / ChatGPT 桌面客户端带来悟空背景与玻璃材质，支持深色和浅色主题。内置 10 张战斗图与 3 张风景图，可用快捷键切换。
 
-**[下载 Windows 运行包 v0.18.21](https://github.com/Udkam/wukong-codex-theme/releases/download/v0.18.21/Wukong-Codex-Theme-0.18.21-Windows.zip)** · [使用说明](docs/QUICK_START.txt) · [更新记录](https://github.com/Udkam/wukong-codex-theme/releases)
+**[下载 Windows 运行包 v0.18.22](https://github.com/Udkam/wukong-codex-theme/releases/download/v0.18.22/Wukong-Codex-Theme-0.18.22-Windows.zip)** · [使用说明](docs/QUICK_START.txt) · [更新记录](https://github.com/Udkam/wukong-codex-theme/releases)
 
 ## 效果预览
 
-**v0.18.21** 适配 Windows Store Codex **26.1212.4238.0**。Dots 的圆角回复面板和全屏回复都使用不透明底色，滚动时也能遮住后方对话。输入框保留原生圆角，侧栏和窗口菜单沿用玻璃效果。
+**v0.18.22** 按 Windows Store Codex **26.1215.4371.0** 适配。停靠摘要的底色延伸到整个右栏，Dots 回复卡片保持不透明，输入框下方的留白不再露出消息。顶部菜单和侧栏保留玻璃效果。
 
 默认固定一张壁纸，切换首页、项目和对话时保持原图。已有的锁定选择会保留。按 **Ctrl+Alt+F / B** 手动换图，按 **Ctrl+Alt+K** 解锁或重新锁定。
 
 | 深色 | 浅色 |
 | :---: | :---: |
-| ![深色 Dots 回复面板](docs/previews/dark-dots-reply-paint-fixture-20261216.png) | ![浅色 Dots 回复面板](docs/previews/light-dots-reply-paint-fixture-20261216.png) |
+| ![深色 Dots 回复面板](docs/previews/dark-dots-reply-paint-fixture-20261219.png) | ![浅色 Dots 回复面板](docs/previews/light-dots-reply-paint-fixture-20261219.png) |
 | ![深色侧栏](docs/previews/dark-sidebar-scene-palette-fixture-20261215.png) | ![浅色侧栏](docs/previews/light-sidebar-scene-palette-fixture-20261215.png) |
 | ![深色 Dots 输入框](docs/previews/dark-dots-composer-paint-fixture-20261214.png) | ![浅色 Dots 输入框](docs/previews/light-dots-composer-paint-fixture-20261214.png) |
 
@@ -32,4 +32,4 @@
 
 ---
 
-[开发文档](docs/DEVELOPMENT.md) · [当前发行说明](docs/RELEASE_0.18.20.md) · [验证记录](docs/VALIDATION.md) · [问题反馈](https://github.com/Udkam/wukong-codex-theme/issues)
+[开发文档](docs/DEVELOPMENT.md) · [当前发行说明](docs/RELEASE_0.18.22.md) · [验证记录](docs/VALIDATION.md) · [问题反馈](https://github.com/Udkam/wukong-codex-theme/issues)

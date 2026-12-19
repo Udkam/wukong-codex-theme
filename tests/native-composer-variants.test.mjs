@@ -68,7 +68,7 @@ const actualHome = native => {
 // This preserves the current radius/layout decisions instead of inventing a
 // partial context that would accidentally render a square fixture Body.
 const rootContext = (native, render, options) => {
-  const context = native.harness.load(native.composerRoot.record.id).k, jsx = native.harness.modules.ABep;
+  const context = native.harness.load(native.composerRoot.record.id).k, jsx = native.harness.jsx;
   const original = jsx.jsx; let captured;
   jsx.jsx = (tag, props) => { if (tag === context) captured = props.value; return original(tag, props); };
   try { render({ ...options, children: null }); } finally { jsx.jsx = original; }
@@ -240,14 +240,23 @@ test('Dots reply panels occlude the parent transcript while preserving the nativ
   const owners = native.bundle.findModules(['reply-chain-host-open', 'reply-chain-composer', 'messages-scroll reply-chain-transcript']);
   assert.equal(owners.length, 1);
   const tokens = new Set(nodes(owners[0].ast).map(text));
-  const card = 'border border-default bg-surface-elevated-secondary shadow-2xl';
+  const card = 'reply-chain-sheet border border-default bg-surface-elevated-secondary shadow-2xl';
   const backdrop = 'reply-chain-backdrop pointer-events-auto absolute inset-0 -z-1';
   for (const token of ['reply-chain-host reply-chain-host-open', 'reply-chain-container', 'reply-chain-panel', 'dialog',
     'reply-chain-header', 'reply-chain-focus-panel', 'messages-scroll reply-chain-transcript', 'reply-chain-composer', card, backdrop]) {
     assert.ok(tokens.has(token), `The installed Dots reply owner changed: ${token}`);
   }
+  const owner = nativeFunction(owners[0], 'reply-chain-host-open');
+  const grid = owner.nodes.find(node => prop(node, 'role') && prop(node, 'data-focus-motion'));
+  const slots = prop(grid, 'children').elements;
+  const writes = name => owner.nodes.filter(node => node.type === 'AssignmentExpression' && node.left.name === name).map(node => node.right);
+  assert.equal(slots.length, 3);
+  assert.ok(writes(slots[1].name).some(value => text(prop(value.consequent?.arguments?.[1], 'className')) === card));
+  assert.ok(writes(slots[2].name).some(value => prop(value.arguments?.[1], 'className')?.type === 'Identifier'));
   const prior = postcss.parse(theme);
-  prior.walkRules(rule => { if (rule.selector.includes('.reply-chain-panel')) rule.remove(); });
+  prior.walkRules(rule => {
+    if (rule.selector.includes('.reply-chain-sheet')) rule.selector = ':root.forge-ink-mountain .reply-chain-panel[role="dialog"]:not(.reply-chain-focus-panel)';
+  });
   const composer = renderCase(native, { id: 'reply', variant: 'default', utility: 'default', layout: 'single-line' }, { section: false });
   const preview = process.env.WUKONG_DOTS_REPLY_PREVIEW_DIRECTORY;
   const wallpaper = preview && fs.readFileSync(new URL('../themes/backgrounds/scenery-08.jpg', import.meta.url)).toString('base64');
@@ -259,13 +268,13 @@ test('Dots reply panels occlude the parent transcript while preserving the nativ
       await page.setContent(`<!doctype html><html class="forge-ink-mountain ${mode}" data-theme="${mode}" data-forge-native-theme="${mode}"
         data-forge-background-ready="true" data-codex-os="win32" data-codex-window-type="electron" style="color-scheme:${mode}">
         <style>${native.css}</style><style>
-          #stage{height:100vh;--reply-chain-viewport-height:100vh;--messaging-outgoing-background:#0079be;--messaging-outgoing-foreground:white}
+          #stage{height:100vh;--reply-chain-viewport-height:100vh;--thread-body-inline-padding:24px;--messaging-outgoing-background:#0079be;--messaging-outgoing-foreground:white}
           #parent{position:absolute;inset:0}
           .message-list{padding-inline:24px} .message-bubble{border-radius:var(--message-bubble-radius)}
-          .composer-wrap{padding:0 12px 12px} #close{font-size:20px} .stamp{text-align:center;font-size:13px;margin-bottom:12px}
+          .composer-wrap{padding:0 24px var(--thread-composer-bottom-inset)} #close{font-size:20px} .stamp{text-align:center;font-size:13px;margin-bottom:12px}
         </style><div id="root"><div class="messaging-root messaging-embedded"><div id="stage" class="thread-pane">
           <div id="parent"></div><div class="conversation-footer"><div class="reply-chain-host reply-chain-host-open">
-            <div role="dialog" class="reply-chain-container reply-chain-panel ${card}">
+            <div role="dialog" class="reply-chain-container reply-chain-panel"><div class="${card}">
               <div class="reply-chain-header"><button id="close" class="pointer-events-auto" aria-label="Close">×</button></div>
               <div class="messages-scroll reply-chain-transcript" data-role="reply-chain-scroll">
                 <div class="message-list"><div class="stamp">今天 12:17</div>
@@ -273,16 +282,17 @@ test('Dots reply panels occlude the parent transcript while preserving the nativ
                   <div class="message-row self"><div class="message-bubble">好，我们山脚见。</div></div>
                   <div class="message-row"><div class="message-bubble">记得带件外套，山上风大。</div></div>
                 </div>
-              </div><div class="reply-chain-composer"><div class="composer-wrap">${composer}</div></div>
+              </div></div><div class="reply-chain-composer"><div class="composer-wrap" data-has-composer-surface>${composer}</div></div>
             </div></div></div></div></div></div></html>`);
       const sheet = await page.addStyleTag({ content: prior.toString() });
       const panel = page.locator('.reply-chain-panel'), parent = page.locator('#parent');
-      const geometry = await panel.boundingBox();
-      const radius = await panel.evaluate(el => getComputedStyle(el).borderRadius);
+      const cardSurface = panel.locator(':scope > .reply-chain-sheet');
+      const geometry = await cardSurface.boundingBox();
+      const radius = await cardSurface.evaluate(el => getComputedStyle(el).borderRadius);
       assert.ok(geometry.width > 500 && geometry.height > 200 && parseFloat(radius) > 0);
       const sample = async color => {
         await parent.evaluate((el, value) => { el.style.background = value; }, color);
-        const { x, y, width, height } = await panel.boundingBox();
+        const { x, y, width, height } = await cardSurface.count() ? await cardSurface.boundingBox() : await panel.boundingBox();
         // Compare every pixel inside the rounded edges, including the header, rows and input.
         const clip = { x: x + 16, y: y + 16, width: width - 32, height: height - 32 };
         return PNG.sync.read(await page.screenshot({ clip, caret: 'hide' })).data;
@@ -304,11 +314,17 @@ test('Dots reply panels occlude the parent transcript while preserving the nativ
         const delta = await backgroundDelta();
         assert.ok(delta <= 1, `${mode}: parent transcript changed the reply panel by ${delta} levels`);
       };
-      assert.ok(await backgroundDelta() > 40, `${mode}: reproduce prior bleed-through`);
+      const corner = async color => {
+        await parent.evaluate((el, value) => { el.style.background = value; }, color);
+        return PNG.sync.read(await page.screenshot({ clip: { x: geometry.x + 1, y: geometry.y + 1, width: 1, height: 1 } })).data[0];
+      };
+      assert.ok(Math.abs(await corner('black') - await corner('white')) <= 1, 'Old grid paint covers the outside corner');
       await sheet.evaluate((el, css) => { el.textContent = css; }, theme);
-      assert.deepEqual(await panel.boundingBox(), geometry);
-      assert.equal(await panel.evaluate(el => getComputedStyle(el).borderRadius), radius);
-      await checkCover(panel);
+      assert.deepEqual(await cardSurface.boundingBox(), geometry);
+      assert.equal(await cardSurface.evaluate(el => getComputedStyle(el).borderRadius), radius);
+      assert.equal(await panel.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
+      assert.ok(await corner('white') - await corner('black') > 100, 'Wallpaper is visible outside the rounded sheet');
+      await checkCover(cardSurface);
       await page.locator('#close').click({ trial: true });
       await page.locator('#reply-editor').fill('明早见。');
       assert.equal(await page.locator('#reply-editor').inputValue(), '明早见。');
@@ -316,7 +332,7 @@ test('Dots reply panels occlude the parent transcript while preserving the nativ
       if (preview) {
         await parent.evaluate((el, image) => { el.style.background = `center 60%/cover url(data:image/jpeg;base64,${image})`; }, wallpaper);
         await page.locator('#reply-send').evaluate(button => { button.textContent = '发送'; });
-        await page.screenshot({ path: path.join(preview, `${mode}-dots-reply-paint-fixture-20261216.png`) });
+        await page.screenshot({ path: path.join(preview, `${mode}-dots-reply-paint-fixture-20261219.png`) });
       }
       const scrolled = await panel.locator('.reply-chain-transcript').evaluate(el => {
         const row = el.querySelector('.message-row');
@@ -325,9 +341,11 @@ test('Dots reply panels occlude the parent transcript while preserving the nativ
         return el.scrollTop > 0;
       });
       assert.ok(scrolled);
-      await checkCover(panel);
+      await checkCover(cardSurface);
       await panel.evaluate((el, backdrop) => {
         el.className = 'reply-chain-container reply-chain-panel reply-chain-focus-panel';
+        const sheet = el.querySelector('.reply-chain-sheet');
+        sheet.replaceWith(...sheet.children);
         el.prepend(Object.assign(document.createElement('div'), { className: backdrop }));
       }, backdrop);
       for (const redesign of [false, true]) {
@@ -335,6 +353,64 @@ test('Dots reply panels occlude the parent transcript while preserving the nativ
         await checkCover(panel.locator('.reply-chain-backdrop'));
       }
       await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
+test('Dots clips the parent transcript only in the reserved gap below the fixed input', { skip: quotaNativeSkip }, async () => {
+  const native = loadQuotaNative();
+  const [room] = native.bundle.findModules(['reply-chain-host-open', 'conversation-viewport', 'conversation-footer']);
+  const owner = nativeFunction(room, '"conversation-footer"');
+  const tokens = owner.nodes.map(text);
+  assert.ok(tokens.includes('main') && tokens.some(t => t.startsWith('conversation-viewport ')) &&
+    tokens.some(t => t.startsWith('messages-scroll peer/transcript')) && tokens.some(t => t.startsWith('thread-pane ')));
+  assert.match(native.css, /--thread-composer-bottom-inset:calc\(var\(--spacing\)/);
+  const composer = renderCase(native, { id: 'dot', variant: 'default', utility: 'default', layout: 'single-line' }, { section: false });
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 800, height: 420 } });
+    await page.setContent(`<!doctype html><html data-theme="dark" data-forge-native-theme="dark" data-forge-background-ready="true"
+        data-codex-os="win32" data-codex-window-type="electron"><style>${native.css}</style><style>
+      #root { background:black } main { height:100vh } #dots-log { background:white }
+      .composer-wrap { padding:0 24px var(--thread-composer-bottom-inset) }
+    </style><div id="root"><div class="messaging-root messaging-embedded"><main class="thread-pane">
+      <div class="thread-pane flex-1"><div class="conversation-viewport relative flex flex-1">
+        <div class="messages-scroll peer/transcript outline-none" id="dots-log"><div style="height:1200px"></div></div>
+      </div></div>
+      <div class="conversation-footer"><div class="reply-chain-host"><div class="reply-chain-container">
+        <div class="composer-wrap" data-has-composer-surface>${composer}</div>
+      </div></div></div>
+    </main></div></div></html>`);
+    await page.addStyleTag({ content: theme });
+    const read = () => page.evaluate(() => {
+      const log = document.getElementById('dots-log'), box = document.getElementById('dot').getBoundingClientRect();
+      return { geometry: [log.clientHeight, log.scrollHeight, log.scrollTop, box.bottom, box.width],
+        clip: getComputedStyle(log).clipPath, mask: getComputedStyle(log).maskImage };
+    });
+    const pixel = async y => PNG.sync.read(await page.screenshot({ clip: { x: 380, y, width: 1, height: 1 } })).data[0];
+    for (const inset of [null, '24px']) {
+      await page.evaluate(value => {
+        document.documentElement.classList.remove('forge-ink-mountain');
+        document.documentElement.style.setProperty('--thread-composer-bottom-inset', value);
+        document.getElementById('dots-log').scrollTop = 200;
+      }, inset);
+      const before = await read();
+      assert.ok(before.geometry[2] > 0 && before.geometry[3] < 420);
+      assert.equal(await pixel(419), 255, 'The parent scroll area originally extends to the window edge');
+      await page.evaluate(() => document.documentElement.classList.add('forge-ink-mountain'));
+      const after = await read();
+      assert.deepEqual(after.geometry, before.geometry);
+      assert.equal(after.mask, before.mask);
+      const gap = await pixel(419);
+      assert.equal(await pixel(135), 255, 'The rest of the transcript stays visible');
+      const log = page.locator('#dots-log');
+      await log.evaluate(el => el.style.background = 'black');
+      assert.equal(await pixel(419), gap, 'The last line cannot reappear below the input');
+      assert.equal(await pixel(135), 0, 'The change is visible only above the input');
+      await log.evaluate(el => el.style.removeProperty('background'));
+      await page.locator('.conversation-footer').evaluate(el => el.className = 'relative');
+      assert.equal((await read()).clip, before.clip, 'A non-overlapping footer requires no clipping');
+      await page.locator('.reply-chain-host').evaluate(el => el.parentElement.className = 'conversation-footer');
     }
   } finally { await browser.close(); }
 });

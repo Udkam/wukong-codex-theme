@@ -1,12 +1,12 @@
 # 当前预览
 
-## v0.18.21 Dots 回复面板（2026-12-16）
+## v0.18.22 Dots 回复面板（2026-12-19）
 
-按 Windows Codex 26.1212.4238.0 的回复结构搭建组件夹具，加载原生样式和输入组件。示例文字与气泡配色用于展示，壁纸只在圆角面板外可见。两图分别覆盖宽、窄窗口。
+按 Windows Codex 26.1215.4371.0 的回复结构搭建组件夹具，加载该版本的原生样式和输入组件。两图使用示例消息展示宽、窄窗口。圆角卡片内遮住底层消息，四角外仍可看到壁纸。[验证范围](../VALIDATION.md)
 
 | 深色 | 浅色 |
 | :---: | :---: |
-| ![深色 Dots 回复面板](dark-dots-reply-paint-fixture-20261216.png) | ![浅色 Dots 回复面板](light-dots-reply-paint-fixture-20261216.png) |
+| ![深色 Dots 回复面板](dark-dots-reply-paint-fixture-20261219.png) | ![浅色 Dots 回复面板](light-dots-reply-paint-fixture-20261219.png) |
 
 ## v0.18.20 侧栏取色（2026-12-15）
 

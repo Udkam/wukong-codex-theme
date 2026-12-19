@@ -46,19 +46,21 @@
 
 设置可点击行由 data-settings-search-entry 与原生 hover token 关联；26.1120.5083.0 已撤去原自定义规则入口，通用反馈回归改由真实 security-linked-apps 的同一 clickable Row caller 承担，导入历史的按钮带有 import-history- 前缀的 aria-controls。主题只在 data-settings-panel／data-settings-search-root 内给这两类行映射较淡的悬停底色，深色为 rgba(183,205,224,.055)，浅色为 rgba(76,107,132,.035)。整行反馈沿用原生 hover 状态，原生图标、分隔线、圆角、键盘焦点轮廓和事件继续由组件控制。鼠标反馈只更换底色，强制色彩模式使用原生颜色。
 
-## Dots 回复面板（2026-12-16，v140）
+## Dots 回复面板与主消息区（2026-12-19，v141）
 
-Windows Codex 26.1212.4238.0 在展开回复时给 `.reply-chain-container` 添加 `.reply-chain-panel` 和 `role="dialog"`。常规回复卡片会命中通用玻璃弹窗规则，全屏回复则用直接子节点 `.reply-chain-backdrop` 绘制遮罩。仅在嵌入式 Dots 内为各自的绘制节点设置实色、关闭背景采样。关闭后的容器、消息滚动蒙版、输入框和其他弹窗仍由各自的规则控制。
+Windows Codex 26.1215.4371.0 的常规回复使用 `.reply-chain-panel[role="dialog"]` 定位网格。实色底板属于直接子节点 `.reply-chain-sheet`，输入框在同级独立布局。保持网格透明，避免在圆角外画出方框。全屏态继续由 `.reply-chain-backdrop` 遮住底层消息。没有独立 sheet 的客户端仅在原生卡片自身带有表面类时使用旧入口。
 
-## 侧栏取色、窗口菜单与 Dots（2026-12-15，v139）
+主消息视口一直延伸至窗口底边。嵌入式 Dots 出现固定输入面时，用原生 `--thread-composer-bottom-inset` 裁切滚动层底部的留白，变量缺失时为 0。保留原生顶部蒙版、滚动尺寸和回复列表的独立绘制。
 
-Windows Codex 26.1212.2500.0 的停靠侧栏由 `aside.app-shell-left-panel` 内最外层的 `[data-sidebar-navigation-root].sidebar-navigation` 绘制。新版省略了旧的外观属性，使用 `data-sidebar-flat`。导航前景色单独映射到 `nav.sidebar-foreground`。设置、目录与 Activity 保留各自的材质。
+## 侧栏取色、窗口菜单与 Dots（2026-12-19，v141）
+
+停靠侧栏由 `aside.app-shell-left-panel` 内最外层的 `[data-sidebar-navigation-root].sidebar-navigation` 绘制。导航前景色单独映射到 `nav.sidebar-foreground`。Activity 的列表不再带字体类，改为识别带有无障碍标签的纵向裁切区段，同时排除含普通导航的容器。设置、目录与 Activity 保留各自的材质。
 
 沿用 adaptShellToImage 的真实 cover 裁切及 24×64 canvas。复用已读取像素和亮度上下阈值，对中段像素求 RGB 均值，原始像素均值提供回退；结果发布为 forge-sidebar-sampled-color。没有增加 canvas、DOM 测量或监听，sampleKey 缓存与原有亮度公式保留。dispose 和恢复原生均清除此新属性。
 
 深色材质保留采样色相并降低其亮度，以较低透明底配上下轻渐变；现有亮度样本结合场景 brightness／thread veil 自动提高亮背景衬底，首页不套对话 veil。浅色以原浅底为主、少量混入真实采样色。采样未就绪时回退既有场景配色，缺少场景标记则沿用原导航材质。
 
-浮动侧栏由外壳绘制，内部导航不叠加第二层。应用菜单在带有 `data-app-shell-application-menu-bar="true"` 的框架下，匹配直接子节点的工具栏高度和标题栏着色类，避免影响浮动面板内部的同色条。
+浮动侧栏由外壳绘制，内部导航不叠加第二层。应用菜单在带有 `data-app-shell-application-menu-bar="true"` 的框架下，匹配直接子节点的标题栏着色类和窗口拖动区域，避免依赖工具栏高度或影响浮动面板内部的同色条。
 
 Dots 的 `.messaging-root.messaging-embedded .composer-wrap` 使用不透明底板，不采样后方内容。仅处理 default、opaque 和 secondary 三种普通输入表面，保留 inline 与拖放状态的原生绘制。
 
@@ -232,13 +234,15 @@ PageSurface、CodeSurface、Popover、FloatingSurface、确认／语音面板、
 
 `tests/native-asar-ui-contract.test.mjs` 读取实际安装包中的标题组件，解析动态锚点、装饰叶、交互兄弟和 portal，并关联真实 CSS 的渐变声明。几何和材质回归使用该原生结构，同时覆盖深浅模式、滚动位置及资料开关状态。接口漂移时先重新核对原生代码，不把旧夹具的通过结果当作当前组件已经覆盖。
 
-## Dots 处理框标题合同（2026-10-18）
+## 右侧停靠摘要和标题（2026-12-19，v141）
 
-处理框使用 `data-summary-panel-variant` 的真实摘要容器。任务标题、普通线程预览标题和资料身份收起标题消费同一个共享 sticky 标题组件：默认分支绘制从面板色到透明的顶部渐变，solid 分支额外绘制实色底板及其下沿渐变。任务标题的透明度由原生滚动状态驱动；普通线程标题默认完全显示。标题可能通过 portal 挂在摘要面板的顶部容器中，不一定是消息滚动区域的后代。
+短摘要的 `[data-summary-panel-variant]` 只覆盖内容高度。若可见的 `aside[data-app-shell-focus-area="right-panel"]` 承载停靠摘要，外栏和内容共用 `--forge-summary-fill`。带 `rounded-2xl` 的悬浮卡片只绘制自身。隐藏面板、文件查看器和调整宽度的控件保持原样。
+
+资料收起标题仍使用共享 sticky 标题组件。默认分支从面板色渐变到透明，solid 分支额外绘制实色底板及下沿渐变。标题可以通过 portal 挂在摘要面板的顶部容器中。
 
 材质映射限定在摘要范围内的空装饰渐变叶：`pointer-events-none`、`aria-hidden="true"`、`:empty`，并具有原生从 surface-elevated-secondary 到透明的渐变绘制。仅在该叶节点设置局部颜色变量，使渐变起点与 `--forge-summary-fill` 一致；不清除背景图或改写 opacity。solid 底板限定在无障碍隐藏的装饰分支及其共享标题结构，直接设置背景色，不向整个标题及其交互后代传递材质变量。返回按钮、资料控件和“打开聊天”按钮保留原生控件表面。
 
-`tests/native-summary-fade.test.mjs` 从当前安装包中提取并执行真实共享组件，关联原生 CSS 与三个消费者，覆盖默认、动态透明度、solid 和 portal 分支。检查关注渐变、遮挡和绘制边界，不将高度、挂载位置或模块 hash 固定为当前值。2026-10-18 的深浅实机检查核对了任务面板、渐变和返回按钮的布局与绘制；当前内容无可滚动范围，长内容滚动和资料收起状态由组件夹具覆盖，不能视作实机验收。
+`tests/native-summary-fade.test.mjs` 从目标包提取共享组件，核对资料标题调用方、停靠分支及原生 CSS，并在组件夹具中覆盖默认、动态透明度、solid 和 portal 分支。检查渐变、遮挡、交互和绘制边界。
 
 ## 材质配置
 

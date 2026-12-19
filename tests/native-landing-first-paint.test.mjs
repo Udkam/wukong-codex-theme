@@ -105,7 +105,7 @@ const mountMarkup = native => {
     role: 'group', 'aria-label': 'Composer utility bar', children: element('div', { className: 'flex w-max min-w-full items-center gap-2 p-0.5', children: project }) });
   const rail = native.railRegistry.Item({ id: 'utility-rail', 'data-composer-utility-rail': '', className: 'px-1.5 bg-background-composer-action-bar', variant: 'controls',
     children: element('div', { id: 'utility-row', className: native.classes.row, children: scroll }) });
-  const context = native.harness.load(native.composerRoot.record.id).k, jsxTransport = native.harness.modules.ABep;
+  const context = native.harness.load(native.composerRoot.record.id).k, jsxTransport = native.harness.jsx;
   const originalJsx = jsxTransport.jsx; let actualContext;
   jsxTransport.jsx = (tag, props) => { if (tag === context) actualContext = props.value; return originalJsx(tag, props); };
   const options = { utilityBarVariant: 'home', surfaceVariant: 'default', layout: 'multiline' };

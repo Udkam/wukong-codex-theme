@@ -49,7 +49,10 @@ const loadSidebar = () => {
   const attributes = nativeObject(marker, map.init);
   const attrs = name => new Function(map.id.name, `return (${marker.source.slice(prop(helpers.init, name).start, prop(helpers.init, name).end)});`)(attributes);
   const threadAttributes = attrs('sidebarThreadRow'), projectAttributes = attrs('sidebarProjectRow');
-  const rowRecord = one(bundle.findModules(['data-sidebar-cycle-item', 'hasNavigationButton', 'isHighlighted', 'sidebar-item']), 'Native sidebar row changed');
+  const selectedClass = 'data-[app-action-sidebar-thread-selected=true]:bg-secondary-ghost-hover';
+  const thread = one(bundle.findModules(selectedClass), 'Native selected-thread presentation changed');
+  const rowRecord = one(bundle.findModules(['data-sidebar-cycle-item', 'hasNavigationButton', 'isHighlighted', 'sidebar-item'])
+    .filter(record => Object.values(bundle.imports(thread)).some(ref => ref.id === record.id)), 'Native sidebar row changed');
   const row = nativeFunction(rowRecord, Object.values(bundle.exports(rowRecord)).find(value => /FunctionExpression/.test(value.type)).start);
   const pressOptions = row.nodes.find(node => node.type === 'ObjectExpression' && prop(node, 'onSelect') && prop(node, 'isDisabled'));
   const pressBinding = row.nodes.find(node => node.type === 'AssignmentExpression' && node.right === pressOptions)?.left.name;
@@ -57,9 +60,6 @@ const loadSidebar = () => {
   const pressMember = press.callee.type === 'SequenceExpression' ? press.callee.expressions.at(-1) : press.callee;
   assert.ok(bundle.imports(rowRecord)[pressMember.object.name]);
   const renderRow = presentationHarness(bundle).compile(row, { [pressMember.object.name]: { [key(pressMember.property)]: () => ({}) } });
-  const selectedClass = 'data-[app-action-sidebar-thread-selected=true]:bg-secondary-ghost-hover';
-  const thread = one(bundle.findModules(selectedClass), 'Native selected-thread presentation changed');
-  assert.ok(Object.values(bundle.imports(thread)).some(ref => ref.id === rowRecord.id));
   const threadClass = nodes(thread.ast).map(text).find(value => value.startsWith('flex h-full w-full items-center text-sm leading-4'));
   const css = bundle.css();
   assert.ok(css.includes('.sidebar-item{border-radius:var(--radius-lg);corner-shape:var(--codex-corner-shape)}'));

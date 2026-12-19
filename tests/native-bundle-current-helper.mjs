@@ -163,13 +163,13 @@ export const presentationHarness = (bundle, auditedPresentationModules = []) => 
   const surfaceContext = react.createContext({ hasComposerSurface: false, shouldAnimate: false, isFloatingChatSurface: false });
   const chromeContext = react.createContext('default');
   const modules = {
-    ABep: jsx, QosV: { c: length => Array(length).fill(Symbol.for('react.memo_cache_sentinel')) },
+    Kkz8: jsx, tB0X: { c: length => Array(length).fill(Symbol.for('react.memo_cache_sentinel')) },
     on57: { A: (...values) => values.flat(Infinity).filter(value => typeof value === 'string' && value).join(' ') },
-    zd8w: react, K4Cx: { P: { div: motion('div'), aside: motion('aside'), section: motion('section') } },
+    PsLZ: react, b4Vt: { P: { div: motion('div'), aside: motion('aside'), section: motion('section') } },
     El6m: { CW: chromeContext, zN: surfaceContext }, DNYL: { m: Object.assign(pass, { DefaultsProvider: pass }) },
     a6Zv: { Y: () => true }, eFJR: { Y: noop }, K45w: { d: () => '28px' }, HgLj: { P: noop },
     T1PX: { I: () => true }, iodE: { tF: () => true, N: pass, q: pass }, V8uZ: { Wu: [0, 0, 1, 1] },
-    v7qY: { createPortal: (children, target) => ({ tag: '#portal', props: { children, target } }) },
+    vuOj: { createPortal: (children, target) => ({ tag: '#portal', props: { children, target } }) },
     RNul: { y: () => null }, mT2q: { V: pass }, JzLx: { G: pass },
     vi3X: { V: react.createContext(undefined) }, y5DF: { Ul: () => false },
     KUum: { _: () => () => null }, oyxz: { A: props => props.defaultMessage },
@@ -184,12 +184,13 @@ export const presentationHarness = (bundle, auditedPresentationModules = []) => 
   // Native dependencies are still presentation-only in the December renderer;
   // its JSX, React and motion package module IDs changed.
   Object.assign(modules, {
-    YTz9: jsx, k0sT: modules.QosV, AVZA: react, fBMD: modules.K4Cx,
-    El6m: { C: chromeContext, z: surfaceContext }, L3sS: modules.v7qY,
+    El6m: { C: chromeContext, z: surfaceContext },
     RGWz: { e: () => null, p: pass }, Ho8f: { H: pass },
     on57: { ...modules.on57, $: modules.on57.A },
-    gLTP: { N: pass }, RmvK: { tF: () => true },
-    kCJ5: { d: value => value }, pUwf: { x: pass },
+    mbL2: { N: pass }, FNHy: { t: () => true },
+    // Static motion values and layout groups. No animations or subscriptions run.
+    BvM3: { d: value => value }, yqqT: { x: pass },
+    fo2r: { y: () => false },
     // The non-loading Button fixture never includes its spinner in the DOM.
     RFM5: { T: () => null },
   });

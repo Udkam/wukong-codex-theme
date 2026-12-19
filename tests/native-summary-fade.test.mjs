@@ -60,7 +60,7 @@ const loadNative = () => {
   const exported = Object.entries(bundle.exports(record)).find(([, node]) => node === renderer.ast ||
     (renderer.ast.id && node.name === renderer.ast.id.name))?.[0];
   assert.ok(exported, drift);
-  const consumers = bundle.findModules([`"${record.id}"`, 'portalContainer:']).map(record => {
+  const consumers = bundle.findModules([`"${record.id}"`]).map(record => {
     const imported = bundle.imports(record);
     const calls = nodes(record.ast).filter(node => node.type === 'CallExpression' && node.arguments[0]?.type === 'MemberExpression' &&
       imported[node.arguments[0].object.name]?.id === records[0].id && key(node.arguments[0].property) === exported && node.arguments[1]?.type === 'ObjectExpression');
@@ -68,7 +68,7 @@ const loadNative = () => {
   }).filter(record => record.calls.length);
   const summaryRecords = bundle.findModules(['group/summary-panel', '"data-summary-panel-variant"']);
   assert.equal(summaryRecords.length, 1, drift);
-  const summary = summaryRecords[0], summaryClasses = nodes(summary.ast).map(text).find(value => value.includes('group/summary-panel'));
+  const summary = summaryRecords[0], summaryClasses = nodes(summary.ast).map(text).find(value => value.split(' ').includes('group/summary-panel'));
   assert.ok(summaryClasses, drift);
   const controlMaps = bundle.findModules('controlSurface-').flatMap(record => Object.values(bundle.exports(record))
     .filter(expression => text(prop(expression, 'controlSurface')).startsWith('controlSurface-')));
@@ -86,7 +86,7 @@ const loadNative = () => {
   return cachedNative;
 };
 
-test('installed summary fade renderer retains default, solid and portal branches plus three native consumers', { skip }, () => {
+test('native summary fade retains default, solid and portal branches and the current profile consumer', { skip }, () => {
   const native = loadNative();
   for (const variant of [undefined, 'solid']) for (const fadeOpacity of [undefined, 0, .4, 1]) {
     const direct = native.render({ variant, fadeOpacity, children: null });
@@ -105,15 +105,13 @@ test('installed summary fade renderer retains default, solid and portal branches
     assert.deepEqual(portaled.props.children[1].props.children, direct);
   }
   const calls = native.consumers.flatMap(consumer => consumer.calls);
-  assert.equal(calls.length, 3, `${native.drift}: re-audit all consumers when count changes`);
+  assert.equal(calls.length, 1, `${native.drift}: re-audit all consumers when count changes`);
   assert.ok(calls.some(call => text(prop(call.arguments[1], 'variant')) === 'solid' && prop(call.arguments[1], 'children')?.value === null), `${native.drift}: profile identity solid plate missing`);
-  assert.ok(calls.some(call => prop(call.arguments[1], 'portalContainer') && prop(call.arguments[1], 'fadeOpacity')), `${native.drift}: animated task title missing`);
-  assert.ok(calls.some(call => prop(call.arguments[1], 'portalContainer') && !prop(call.arguments[1], 'fadeOpacity')), `${native.drift}: compact task title missing`);
 });
 
-test('native task portals and collapsed identity paints remain inside their actual summary owners', { skip }, () => {
+test('native docked summaries and collapsed identity paint remain bound to the current layout', { skip }, () => {
   const native = loadNative();
-  const consumer = native.consumers.find(item => item.calls.length === 3);
+  const consumer = native.consumers.find(item => item.calls.some(call => text(prop(call.arguments[1], 'variant')) === 'solid'));
   assert.ok(consumer, native.drift);
   const summaryImport = Object.entries(native.bundle.imports(consumer.record)).find(([, imported]) => imported.id === native.summaryRecord.id);
   assert.ok(summaryImport, `${native.drift}: summary Content import/export mapping changed`);
@@ -138,31 +136,28 @@ test('native task portals and collapsed identity paints remain inside their actu
     `${native.drift}: non-scrolling Content must forward its children directly inside the semantic summary owner`);
   const isContentTag = tag => tag?.type === 'MemberExpression' && tag.object.type === 'MemberExpression' &&
     tag.object.object.name === summaryName && key(tag.object.property) === summaryExport && key(tag.property) === 'Content';
-  const isContent = node => node.type === 'CallExpression' && isContentTag(node.arguments[0]);
   const directChild = (call, target, resolves) => {
     const child = prop(call.arguments[1], 'children');
     return child?.type === 'ArrayExpression' ? child.elements.some(element => resolves(element, target)) : resolves(child, target);
   };
 
-  const portalRenderers = consumer.calls.filter(call => prop(call.arguments[1], 'portalContainer')).map(call => ownerFunction(consumer.ast, call).id.name);
-  const portalUses = nodes(consumer.ast).filter(node => node.type === 'CallExpression' && portalRenderers.includes(node.arguments[0]?.name) && prop(node.arguments[1], 'portalContainer'));
-  assert.equal(portalUses.length, 2, `${native.drift}: both compact and animated task headers need an audited portal host`);
-  const task = ownerFunction(consumer.ast, portalUses[0]);
-  assert.ok(portalUses.every(call => ownerFunction(consumer.ast, call) === task), `${native.drift}: task title branches no longer share their owner`);
-  const taskNodes = ownNodes(task), taskAliases = aliasResolver(task);
-  const portalState = prop(portalUses[0].arguments[1], 'portalContainer');
-  assert.ok(portalState?.type === 'Identifier' && portalUses.every(call => prop(call.arguments[1], 'portalContainer')?.name === portalState.name), native.drift);
-  const statePair = taskNodes.find(node => node.type === 'VariableDeclarator' && node.id.type === 'ArrayPattern' && node.id.elements[0]?.name === portalState.name &&
-    nodes(node.init).some(child => child.type === 'MemberExpression' && key(child.property) === 'useState'));
-  assert.ok(statePair?.id.elements[1]?.name, `${native.drift}: portal target no longer comes from the native ref state`);
-  const portalHost = taskNodes.find(node => node.type === 'CallExpression' && text(node.arguments[0]) === 'div' &&
-    prop(node.arguments[1], 'ref')?.name === statePair.id.elements[1].name);
-  assert.ok(portalHost, `${native.drift}: task header portal ref host disappeared`);
-  const taskContent = taskNodes.find(node => isContent(node) && directChild(node, portalHost, taskAliases.resolves));
-  assert.ok(taskContent && prop(taskContent.arguments[1], 'scrollable')?.type === 'UnaryExpression' &&
-    prop(taskContent.arguments[1], 'scrollable').operator === '!' && prop(taskContent.arguments[1], 'scrollable').argument.value === 1 &&
-    !prop(taskContent.arguments[1], 'variant'), `${native.drift}: portal host must remain a direct child of non-scrolling default summary Content`);
-  assert.ok(!prop(portalHost.arguments[1], 'children'), `${native.drift}: portal target must not become a different content owner`);
+  // In docked mode the shell supplies a separate full-height portal host.
+  // The card is explicitly unstyled; the rounded island still owns floating paint.
+  const unstyled = prop(contentPaint.arguments[1], 'unstyled');
+  assert.ok(contentAliases.matches(unstyled, expr => expr?.operator === '||' &&
+    expr.right?.operator === '===' && text(expr.right.left) === 'docked'));
+  const standalone = nodes(native.summaryAst).find(node => node.type === 'CallExpression' &&
+    text(prop(node.arguments[1], 'presentation')) === 'standalone' &&
+    text(prop(prop(node.arguments[1], 'paneWidth'), 'storageKey')) === 'app-shell:summary-panel-width');
+  assert.ok(standalone && prop(standalone.arguments[1], 'header') && prop(standalone.arguments[1], 'resizeLabel'));
+  const host = prop(standalone.arguments[1], 'children');
+  assert.equal(text(prop(host.arguments[1], 'className')), 'h-full');
+  assert.ok(prop(host.arguments[1], 'ref'));
+  const [pane] = native.bundle.findModules(['"data-app-shell-main-pane"', '"data-app-shell-focus-area":"right-panel"']);
+  const aside = nodes(pane.ast).find(n => n.type === 'CallExpression' && key(n.arguments[0]?.property) === 'aside' &&
+    text(prop(n.arguments[1], 'data-app-shell-focus-area')) === 'right-panel');
+  assert.ok(aside && prop(aside.arguments[1], 'inert') && prop(aside.arguments[1], 'aria-hidden') &&
+    prop(aside.arguments[1], 'children'), native.drift);
 
   const solid = consumer.calls.find(call => text(prop(call.arguments[1], 'variant')) === 'solid');
   const profile = ownerFunction(consumer.ast, solid), profileNodes = ownNodes(profile), profileAliases = aliasResolver(profile);
@@ -181,6 +176,49 @@ test('native task portals and collapsed identity paints remain inside their actu
     profileAliases.matches(prop(node.arguments[1], 'variant'), value => text(value) === 'dynamic-isle') &&
     directChild(node, stickyOwner, profileAliases.resolves));
   assert.ok(profileContent, `${native.drift}: collapsed plate must remain inside dynamic-isle Content`);
+});
+
+test('docked summary fills the entire pane while viewers and floating islands retain their native shell', { skip }, async () => {
+  const { css, summaryClasses } = loadNative();
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 990, height: 480 } });
+    await page.setContent(`<html data-forge-background-ready="true"><style>${css}</style><style>
+      #root{display:flex} aside{width:330px;height:480px} [data-summary-panel-variant]{height:112px}
+    </style><div id="root">
+      <aside data-app-shell-focus-area="right-panel"><div class="h-full"><div class="flex h-full min-h-0 flex-col gap-3">
+        <div data-summary-panel-variant="summary" class="${summaryClasses}"><button>Example</button></div>
+      </div></div></aside>
+      <aside data-app-shell-focus-area="right-panel"><div data-summary-panel-variant="summary" class="${summaryClasses} bg-surface-elevated-secondary rounded-2xl"></div></aside>
+      <aside data-app-shell-focus-area="right-panel"><div data-viewer-content-fade></div></aside>
+    </div></html>`);
+    await page.addStyleTag({ content: theme });
+    const snapshot = () => page.locator('aside').evaluateAll(els => els.map(el => {
+      const rect = el.getBoundingClientRect();
+      return { fill: getComputedStyle(el).backgroundColor, geometry: [rect.x, rect.y, rect.width, rect.height] };
+    }));
+    for (const mode of ['dark', 'light']) {
+      await page.evaluate(mode => {
+        document.documentElement.classList.remove('forge-ink-mountain');
+        Object.assign(document.documentElement.dataset, { theme: mode, forgeNativeTheme: mode });
+      }, mode);
+      const before = await snapshot();
+      await page.evaluate(() => document.documentElement.classList.add('forge-ink-mountain'));
+      const after = await snapshot();
+      const card = page.locator('[data-summary-panel-variant]').first();
+      const tint = await card.evaluate(el => getComputedStyle(el).backgroundColor);
+      assert.notEqual(tint, before[0].fill);
+      assert.deepEqual(after, [{ ...before[0], fill: tint }, before[1], before[2]]);
+      await page.locator('button').click({ trial: true });
+      await card.evaluate(el => el.dataset.summaryPanelVariant = 'dynamic-isle');
+      assert.deepEqual(await snapshot(), after);
+      await card.evaluate(el => el.dataset.summaryPanelVariant = 'summary');
+      const dock = page.locator('aside').first();
+      await dock.evaluate(el => el.inert = true);
+      assert.deepEqual(await snapshot(), before);
+      await dock.evaluate(el => el.inert = false);
+    }
+  } finally { await browser.close(); }
 });
 
 const escape = value => String(value).replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
@@ -252,7 +290,7 @@ test('summary header fades match their card in both modes while preserving nativ
         assert.deepEqual(after[id].gradient, before[id].gradient, `${label}: ${id} native interpolation, stop positions and transparent end remain intact`);
         assert.deepEqual(after[id].paint.filter((_, index) => index !== 1), before[id].paint.filter((_, index) => index !== 1), `${label}: ${id} changes gradient colors only`);
       }
-      const expected = mode === 'dark' ? [31, 30, 26, 255] : [251, 246, 233, 255];
+      const expected = mode === 'dark' ? [64, 76, 88, 255] : [247, 249, 251, 255];
       for (const id of ['identity-header', ...fades]) {
         const rgba = await page.locator(`#${id}`).evaluate(element => {
           const style = getComputedStyle(element), canvas = document.createElement('canvas');
