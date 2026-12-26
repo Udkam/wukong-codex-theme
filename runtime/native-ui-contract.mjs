@@ -1,12 +1,12 @@
 /*
- * Native DOM contracts, audited against the packaged 26.1215.4371.0 UI. Data attributes
+ * Native DOM contracts, audited against the packaged 26.1218.6710.0 UI. Data attributes
  * describe ownership; utility classes are only retained as bounded fallbacks.
  * Keep this module dependency-free: the factory is serialized into the client.
  */
 export const NATIVE_UI_SELECTORS = Object.freeze({
   pageShell: '[data-app-shell-page-surface]:not([data-app-shell-page-surface="false"])',
   pagePaint: '[class^="PageSurface-"], [class*=" PageSurface-"]',
-  fullViewWorkspace: '[data-app-shell-active-page="true"] [data-app-shell-unified-tab-strip="true"]',
+  fullViewWorkspace: '[data-app-shell-active-page="true"] > [data-app-shell-page-surface="true"], [data-app-shell-active-page="true"] [data-app-shell-unified-tab-strip="true"]',
   fullViewToggle: '[data-app-shell-workspace-layout-toggle="right-panel"]',
   main: '[data-app-shell-main-surface]',
   mainContent: '[data-app-shell-main-pane], [data-app-shell-main-content-layout]',
@@ -77,7 +77,10 @@ export function createNativeUiAdapter(document, selectors) {
     return all(selectors.fullViewWorkspace).some(shell => {
       const main = first(selectors.main, shell, element => mounted(element, { painted: true }));
       if (!main) return false;
-      return Boolean(shell.querySelector('[data-app-shell-workspace-layout="full"]'));
+      // Current pages retain hidden siblings and no longer mark a unified tab strip.
+      if (shell.hasAttribute('data-app-shell-unified-tab-strip')) return Boolean(shell.querySelector('[data-app-shell-workspace-layout="full"]'));
+      return Boolean(first('[data-app-shell-main-pane][data-app-shell-workspace-layout="full"]', main,
+        pane => mounted(pane, { painted: true })));
     });
   };
   const pagePaint = () => {

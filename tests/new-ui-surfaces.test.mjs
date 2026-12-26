@@ -4,12 +4,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import postcss from 'postcss';
+import { cssFor } from '../shared/theme-model.mjs';
 import { PNG } from 'pngjs';
 import { chromium } from '@playwright/test';
 import { makeApplyExpression, ACTIVE_PROBE_EXPRESSION, RESTORE_EXPRESSION } from '../runtime/injection-plan-v13.mjs';
 import { createRuntimeProvider } from '../runtime/host.mjs';
 import { dotsHeaderPaintClass, loadNativeBundle, nodes, prop, text } from './native-bundle-current-helper.mjs';
-import { loadNativeShell, shellHtml } from './native-shell-current-helper.mjs';
+import { loadNativeShell, shellHtml, catalogHeaderClasses } from './native-shell-current-helper.mjs';
 
 const lock = JSON.parse(fs.readFileSync('docs/native-asar-provenance.json', 'utf8'));
 const archive = process.env.CODEX_LOCAL_ASAR || path.join(process.env.ProgramFiles || '', 'WindowsApps', lock.packageDirectoryName, lock.asarRelativePath);
@@ -23,6 +24,51 @@ const nativeStyles = (bundle, needles) => {
   assert.ok(assets.length, `Native styles for ${needles.join('/')} must be re-audited`);
   return `${bundle.layerOrder}\n${[...new Set([...bundle.baseStylesheets(), assets[0]])].map(asset => bundle.read(asset)).join('\n')}`;
 };
+
+test('active page backing follows native split and full layout without a unified tab strip', {
+  skip: !fs.existsSync(archive) && 'Requires the audited installed ASAR'
+}, async () => {
+  const shell = loadNativeShell({ archive });
+  assert.ok(prop(shell.workspace.mainCall.arguments[1], 'data-app-shell-workspace-layout'));
+  const backing = shellHtml(shell.backing.render({ sidebarOpen: false }));
+  const wrapper = shell.workspace.renderWrapper({ hasPageSurface: true });
+  wrapper.props.children.props['data-app-shell-workspace-layout'] = 'split';
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`<html data-theme="dark" data-codex-window-type="electron"><style>${shell.css}
+      main,[data-app-shell-main-pane]{height:400px;width:800px}</style><div id="root">
+      <div data-app-shell-workspace="true" class="relative isolate">
+        <div class="contents" data-app-shell-active-page="true"><div class="contents" data-app-shell-page-surface="true">
+          ${backing}<main data-app-shell-main-surface="default">${shellHtml(wrapper)}</main>
+        </div></div>
+      </div></div></html>`);
+    await page.evaluate(makeApplyExpression({ styleSheet: theme, variables }));
+    await page.waitForFunction(ACTIVE_PROBE_EXPRESSION);
+    const verify = async full => {
+      await page.waitForFunction(expected => document.documentElement.dataset.forgePresentation === expected,
+        full ? 'native-full-view' : 'theme', { timeout: 3000 });
+      assert.equal(await page.locator('#wukong-codex-theme-background').evaluate(e => e.hidden), full);
+      assert.equal(await page.locator('[data-app-shell-surface-backing]').evaluate(e =>
+        getComputedStyle(e, '::before').backgroundColor === 'rgba(0, 0, 0, 0)'), !full);
+    };
+    await verify(false);
+    await page.locator('[data-app-shell-main-pane]').evaluate(e => e.dataset.appShellWorkspaceLayout = 'full');
+    await verify(true);
+    await page.locator('[data-app-shell-active-page]').evaluate(e => e.dataset.appShellActivePage = 'false');
+    await verify(false);
+    await page.locator('[data-app-shell-active-page]').evaluate(e => e.dataset.appShellActivePage = 'true');
+    await verify(true);
+    await page.locator('[data-app-shell-active-page]').evaluate(e => {
+      e.insertAdjacentHTML('beforeend', '<button data-app-shell-workspace-layout-toggle="right-panel" aria-pressed="false">Split</button>');
+    });
+    await verify(false);
+    await page.locator('button').evaluate(e => e.remove());
+    await verify(true);
+    await page.locator('[data-app-shell-main-pane]').evaluate(e => e.dataset.appShellWorkspaceLayout = 'split');
+    await verify(false);
+  } finally { await browser.close(); }
+});
 
 test('thread footer and embedded messaging clear layout paint without clearing controls', async () => {
   const browser = await chromium.launch({headless:true});
@@ -201,20 +247,7 @@ test('new native paint hosts keep geometry, sticky corners, tooltip ink and deco
   const frameOpen = shellHtml(frame).slice(0, -'</div>'.length);
   // Bind both classes to the renderer that supplies the sticky semantics and
   // titlebar inset. Generic shell/content names exist in unrelated components.
-  const stickyRecords = bundle.findModules(['--app-shell-titlebar-left-inset', 'data-scroll-collapse', 'data-sticky']);
-  const stickyFunctions = stickyRecords.flatMap(record => nodes(record.ast).filter(node =>
-    node.type === 'FunctionDeclaration' && node !== record.ast && nodes(node).some(child =>
-      child.type === 'ObjectExpression' && prop(child, 'data-sticky') && prop(child, 'data-scroll-collapse'))).map(fn => ({ record, fn })));
-  assert.equal(stickyFunctions.length, 1, 'Native sticky header renderer must be re-audited');
-  const { record: stickyRecord, fn: stickyFunction } = stickyFunctions[0];
-  assert.ok(Object.values(bundle.exports(stickyRecord)).some(value => value.type === 'Identifier' && value.name === stickyFunction.id.name),
-    'Native sticky header must retain its real renderer export');
-  const stickyClass = prefix => {
-    const values = [...new Set(nodes(stickyFunction).map(text).filter(value => new RegExp(`^${prefix}-[\\w-]+$`).test(value)))];
-    assert.equal(values.length, 1, `Native sticky header ${prefix} class must be re-audited`);
-    return values[0];
-  };
-  const sticky = stickyClass('shell'), stickyContent = stickyClass('content');
+  const { shell: sticky, content: stickyContent } = catalogHeaderClasses(bundle);
   const css = shell.css + '\n' + nativeStyles(bundle, [`.${sticky}[data-sticky]:before`, `.${stickyContent}`]);
   const browser = await chromium.launch({headless:true});
   try {
@@ -224,7 +257,7 @@ test('new native paint hosts keep geometry, sticky corners, tooltip ink and deco
       #layout{position:relative;height:100vh}#workspace{position:absolute;top:44px;bottom:4px;inset-inline:0}
       aside{position:absolute;top:0;bottom:0;display:flex;width:308px}nav.rail{width:52px}.sidebar-navigation{flex:1;border-radius:12px 0 0 12px}
       main{position:absolute;top:0;bottom:0;left:308px;right:4px;overflow:auto;border-radius:0 12px 4px 0}.rows{height:1400px}
-    </style><div id="root">${frameOpen}<div id="workspace" data-app-shell-workspace="true">${shellHtml(backing)}<aside class="app-shell-left-panel" data-app-shell-left-panel-appearance="default"><nav class="rail group/sidebar-rail"></nav><div id="sidebar" class="sidebar-navigation"><div class="sidebar-navigation">Navigation</div></div></aside><main data-app-shell-main-surface="default"><div id="header" class="${sticky}" data-sticky style="--app-shell-titlebar-left-inset:0px"><div class="${stickyContent}"><input id="plugins-store-page-search"></div></div><div class="rows"><div data-thread-find-target="conversation"><div data-message-id="fixture"><div data-markdown-text-style="assistant-message"><p id="stream">Streaming</p></div></div></div></div></main></div></div><div role="tooltip" class="bg-tooltip" style="background:#111;color:white">Tooltip</div></div></html>`);
+    </style><div id="root">${frameOpen}<div id="workspace" class="${text(prop(shell.backing.workspaceCall.arguments[1], 'className'))}" data-app-shell-workspace="true"><div class="contents" data-app-shell-page-surface="true">${shellHtml(backing)}</div><aside class="app-shell-left-panel" data-app-shell-left-panel-appearance="default"><nav class="rail group/sidebar-rail"></nav><div id="sidebar" class="sidebar-navigation"><div class="sidebar-navigation">Navigation</div></div></aside><main data-app-shell-main-surface="default"><div id="header" class="${sticky}" data-sticky style="--app-shell-titlebar-left-inset:0px"><div class="${stickyContent}"><input id="plugins-store-page-search"></div></div><div class="rows"><div data-thread-find-target="conversation"><div data-message-id="fixture"><div data-markdown-text-style="assistant-message"><p id="stream">Streaming</p></div></div></div></div></main></div></div><div role="tooltip" class="bg-tooltip" style="background:#111;color:white">Tooltip</div></div></html>`);
     const geometry = () => page.evaluate(() => ['paint','sidebar','header'].map(id => {
       const e=document.getElementById(id), r=e.getBoundingClientRect(),s=getComputedStyle(e),p=getComputedStyle(e,'::before');
       return [id,r.x,r.y,r.width,r.height,s.borderRadius,s.position,p.inset,p.borderRadius,p.position];
@@ -239,7 +272,7 @@ test('new native paint hosts keep geometry, sticky corners, tooltip ink and deco
       assert.deepEqual(await geometry(),before);
       const paint=await page.evaluate(()=>({
         host:document.getElementById('wukong-codex-theme-background').parentElement.tagName,
-        backing:getComputedStyle(document.getElementById('paint')).backgroundColor,
+        backing:getComputedStyle(document.getElementById('paint'),'::before').backgroundColor,
         tooltip:getComputedStyle(document.querySelector('[role=tooltip]')).color,
         tooltipBg:getComputedStyle(document.querySelector('[role=tooltip]')).backgroundColor,
         header:getComputedStyle(document.getElementById('header'),'::before').backdropFilter,
@@ -279,13 +312,16 @@ test('new native paint hosts keep geometry, sticky corners, tooltip ink and deco
     assert.equal(await page.evaluate(()=>window.__wukongCodexThemeRuntimeV13.refreshCount),await page.evaluate(()=>beforeRefresh),'inline streaming must not rescan the page');
     if (process.env.WUKONG_SHELL_PREVIEW_DIRECTORY) {
       await page.evaluate(() => { HTMLImageElement.prototype.decode = window.nativeDecode; delete window.nativeDecode; });
-      const wallpaper = fs.readFileSync(new URL('../themes/backgrounds/scenery-01.jpg', import.meta.url)).toString('base64');
-      const previewVariables = variables.replace(asset, `data:image/jpeg;base64,${wallpaper}`);
+      const active = JSON.parse(fs.readFileSync(new URL('../themes/active.json', import.meta.url), 'utf8'));
+      const scene = active.background.gallery.find(entry => entry.slot === 'S08');
+      const wallpaper = fs.readFileSync(new URL('../themes/' + scene.asset, import.meta.url)).toString('base64');
+      const previewVariables = cssFor(active, [{ ...scene, url: 'data:image/jpeg;base64,' + wallpaper }], {});
       await page.evaluate(() => {
+        document.querySelector('nav.rail').remove();
         document.getElementById('header').removeAttribute('data-sticky');
-        document.getElementById('header').firstElementChild.innerHTML = '<span style="padding:12px 20px;display:block">主区域背景 · 原生组件夹具</span>';
+        document.getElementById('header').firstElementChild.innerHTML = '<span style="padding:12px 20px;display:block">主对话区 · 原生组件预览</span>';
         document.getElementById('sidebar').innerHTML = '<div style="padding:24px 18px"><strong>工作区</strong><p style="margin-top:28px">新建聊天</p><p>示例项目</p><p>最近聊天</p><p style="margin-top:40px;font-size:12px;opacity:.7">合成内容 · 不含聊天记录</p></div>';
-        document.querySelector('.rows').innerHTML = '<div data-thread-find-target="conversation" style="padding:28px 36px"><div data-message-id="fixture"><h2 style="font-size:22px">新的工作，从这里开始</h2><p style="margin-top:16px;line-height:1.8">新版主区域使用原生背景节点和布局。<br>主题只替换绘制，保留侧栏缩进、圆角与控件。</p><div style="margin-top:32px;padding:20px;border:1px solid var(--forge-glass-edge);background:var(--forge-glass-fill);border-radius:12px;backdrop-filter:var(--forge-glass-filter)">当前客户端源码 + 示例内容<br><small style="opacity:.75">组件夹具预览，不代表实机页面验收</small></div></div></div>';
+        document.querySelector('.rows').innerHTML = '<div data-thread-find-target="conversation" style="padding:28px 36px"><div data-message-id="fixture" data-virtualized-turn-content><h2 style="font-size:22px">新的工作，从这里开始</h2><p style="margin-top:16px;line-height:1.8">计划周末去看雪山。<br>沿湖边的小路走，可以在日出前抵达亭子。</p><div style="margin-top:32px;padding:20px;border:1px solid var(--forge-glass-edge);background:var(--forge-glass-fill);border-radius:12px;backdrop-filter:var(--forge-glass-filter)">Codex 26.1218.6710.0<br><small style="opacity:.75">示例对话 · 使用客户端组件渲染</small></div></div></div>';
         document.querySelector('main').scrollTop = 0;
       });
       fs.mkdirSync(process.env.WUKONG_SHELL_PREVIEW_DIRECTORY, { recursive: true });
@@ -299,7 +335,23 @@ test('new native paint hosts keep geometry, sticky corners, tooltip ink and deco
           return image?.complete && image.naturalWidth > 0 && !window.__wukongCodexThemeRuntimeV13.transitionInFlight;
         });
         assert.equal(await page.locator('main').evaluate(element => getComputedStyle(element).backgroundColor), 'rgba(0, 0, 0, 0)', 'Preview must expose the decoded wallpaper');
-        await page.screenshot({ path: path.join(process.env.WUKONG_SHELL_PREVIEW_DIRECTORY, `${mode}-native-shell-fixture-20261122.png`) });
+        const paintColor = () => page.locator('#paint').evaluate(element => getComputedStyle(element, '::before').backgroundColor);
+        assert.equal(await paintColor(), 'rgba(0, 0, 0, 0)');
+        const capturePreview = state => page.screenshot({ path: path.join(process.env.WUKONG_SHELL_PREVIEW_DIRECTORY, `${mode}-native-shell-${state}-20261226.png`) });
+        const fixedPreview = PNG.sync.read(await capturePreview('fixed'));
+        // Reintroduce the native fill alone, keeping the same decoded image and layout.
+        const baseline = postcss.parse(theme);
+        baseline.walkRules(rule => {
+          if (rule.selector.includes('data-app-shell-surface-backing')) {
+            rule.selectors = rule.selectors.filter(selector => !(selector.includes('data-app-shell-surface-backing') && selector.endsWith('::before')));
+          }
+        });
+        await page.evaluate(makeApplyExpression({styleSheet:baseline.toString(),variables:previewVariables}));
+        await page.waitForFunction(ACTIVE_PROBE_EXPRESSION);
+        assert.notEqual(await paintColor(), 'rgba(0, 0, 0, 0)');
+        const coveredPreview = PNG.sync.read(await capturePreview('covered'));
+        const sample = (600 * fixedPreview.width + 800) * 4;
+        assert.notDeepEqual(fixedPreview.data.subarray(sample, sample + 3), coveredPreview.data.subarray(sample, sample + 3));
       }
     }
   } finally {await browser.close();}
@@ -364,13 +416,13 @@ test('current shell backing and alternate main pseudo clear only decoded wallpap
       body{margin:0}#frame{position:relative;height:360px}#workspace{position:relative;height:100%}
       #alternate,#nested-decoy{height:180px;flex:none}#control{margin:12px;padding:8px;border:2px solid #789;border-radius:9px}
       #outside-owner{position:relative;height:60px}
-    </style><div id="root">${frameOpen}<div id="workspace" data-app-shell-workspace="true">${shellHtml(nativeBacking)}<main data-app-shell-main-surface="default"></main></div></div>${shellHtml(wrapper)}${shellHtml(decoy)}<div id="outside-owner" data-app-shell-workspace="true">${shellHtml(outside)}</div></div></html>`);
+    </style><div id="root">${frameOpen}<div id="workspace" data-app-shell-workspace="true"><div class="contents" data-app-shell-page-surface="true">${shellHtml(nativeBacking)}</div><main data-app-shell-main-surface="default"></main></div></div>${shellHtml(wrapper)}${shellHtml(decoy)}<div id="outside-owner" data-app-shell-workspace="true">${shellHtml(outside)}</div></div></html>`);
     const capture = () => page.evaluate(() => Object.fromEntries(['backing','alternate','nested-decoy','outside-backing','control'].map(id => {
       const element = document.getElementById(id), rect = element.getBoundingClientRect();
       const style = getComputedStyle(element), before = getComputedStyle(element, '::before');
       return [id, {
         geometry: [rect.x,rect.y,rect.width,rect.height,style.position,style.inset,style.borderRadius,style.padding,style.borderWidth,
-          style.font,style.pointerEvents,style.zIndex,before.position,before.inset,before.zIndex,before.pointerEvents,before.content],
+          style.font,style.pointerEvents,style.zIndex,before.position,before.inset,before.zIndex,before.pointerEvents,before.content,before.borderRadius,getComputedStyle(element,'::after').outline],
         color: style.backgroundColor, image: style.backgroundImage, ink: style.color,
         before: before.backgroundColor
       }];
@@ -383,7 +435,7 @@ test('current shell backing and alternate main pseudo clear only decoded wallpap
         Object.assign(document.documentElement.dataset, { theme: mode, forgeNativeTheme: mode, forgeBackgroundReady: 'true' });
       }, mode);
       const oldPaint = await capture();
-      assert.notEqual(oldPaint.backing.color, 'rgba(0, 0, 0, 0)', 'Previous shell selectors leave the current solid backing opaque');
+      assert.notEqual(oldPaint.backing.before, 'rgba(0, 0, 0, 0)', 'Previous shell selectors leave the current solid backing opaque');
       assert.notEqual(oldPaint.alternate.before, 'rgba(0, 0, 0, 0)', 'Previous shell selectors leave the actual alternate pseudo opaque');
     }
     await old.evaluate(element => element.remove());
@@ -403,12 +455,12 @@ test('current shell backing and alternate main pseudo clear only decoded wallpap
         document.documentElement.classList.add('forge-ink-mountain');
       });
       const waiting = await capture();
-      assert.equal(waiting.backing.color, native.backing.color, 'Undecoded wallpaper retains native backing');
+      assert.equal(waiting.backing.before, native.backing.before, 'Undecoded wallpaper retains native backing');
       assert.equal(waiting.alternate.before, native.alternate.before, 'Undecoded wallpaper retains native pseudo');
       await page.evaluate(() => document.documentElement.dataset.forgeBackgroundReady = 'true');
       const themed = await capture();
       for (const id of Object.keys(native)) assert.deepEqual(themed[id].geometry, native[id].geometry, `${mode}/${width}/${sidebarOpen}: ${id} geometry remains native`);
-      assert.equal(themed.backing.color, 'rgba(0, 0, 0, 0)');
+      assert.equal(themed.backing.before, 'rgba(0, 0, 0, 0)');
       assert.equal(themed.alternate.before, 'rgba(0, 0, 0, 0)');
       for (const id of ['nested-decoy','outside-backing','control']) assert.deepEqual(themed[id], native[id], `${id} is not the current shell paint owner`);
       await page.evaluate(() => document.documentElement.classList.remove('forge-ink-mountain'));
@@ -492,7 +544,8 @@ test('actual native window frames shed layered tint only when wallpaper is ready
     const result = shell.frame.render({ hasPageSurface, children }); result.props.id = id; return result;
   };
   const backing = shell.backing.render({ leftInset: 64 }); backing.props.id = 'frame-backing';
-  const backed = frame('backed-frame', true, elementTree('div', { 'data-app-shell-workspace': true, className: 'fixture-workspace', children: [backing,
+  const backed = frame('backed-frame', true, elementTree('div', { 'data-app-shell-workspace': true, className: 'fixture-workspace', children: [
+    elementTree('div', { 'data-app-shell-page-surface': true, className: 'contents', children: backing }),
     elementTree('button', { id: 'frame-control', type: 'button', className: 'bg-surface', children: 'Native control' })] }));
   const plain = frame('plain-frame', false, elementTree('main', { 'data-app-shell-main-surface': 'default' }));
   const retained = frame('retained-frame', true, null);
@@ -517,7 +570,7 @@ test('actual native window frames shed layered tint only when wallpaper is ready
       const e = document.getElementById(id), r = e.getBoundingClientRect(), s = getComputedStyle(e), a = getComputedStyle(e, '::after');
       return [id, { rect:[r.x,r.y,r.width,r.height], geometry:[s.position,s.inset,s.borderRadius,s.padding,s.borderWidth,s.font,s.opacity,s.display,s.visibility,s.pointerEvents],
         fill:s.backgroundColor,image:s.backgroundImage,ink:s.color,filter:[s.filter,s.backdropFilter],
-        after:[a.content,a.position,a.inset,a.borderRadius,a.boxShadow,a.zIndex,a.pointerEvents] }];
+        after:[a.content,a.position,a.inset,a.borderRadius,a.boxShadow,a.zIndex,a.pointerEvents,a.outline] }];
     })));
     const alpha = color => page.evaluate(color => {
       const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
@@ -560,7 +613,7 @@ test('actual native window frames shed layered tint only when wallpaper is ready
       }, mode);
       const native = await capture();
       assert.equal(native['backed-frame'].after[4],'none'); // The separate backing owns the hairline.
-      assert.notEqual(native['frame-backing'].after[4],'none','The genuine frame enables its native backing hairline');
+      assert.match(native['frame-backing'].after[7], /solid/, 'The backing keeps the native outline above page content');
       await page.evaluate(() => {
         document.documentElement.classList.add('forge-ink-mountain'); document.documentElement.dataset.forgeBackgroundReady='false';
       });

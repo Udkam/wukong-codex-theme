@@ -1,4 +1,4 @@
-/* Native paint boundary, audited against desktop 26.1215.4371.0.
+/* Native paint boundary, audited against desktop 26.1218.6710.0.
  * Native fonts and layout are retained. The standalone Recovery banner in the
  * default multiline composer follows its native composer contour tokens.
  * Navigation uses a translucent reading surface matched to the native theme.
@@ -31,9 +31,9 @@
   --forge-nav-shadow: none;
   --forge-nav-hover: rgba(255,255,255,.14);
   --forge-nav-row-hover: rgba(255,255,255,.07);
-  --forge-nav-selected-fill: rgba(129,168,201,.09);
-  --forge-nav-current-fill: rgba(129,168,201,.16);
-  --forge-nav-current-edge: rgba(167,200,229,.38);
+  --forge-nav-selected-fill: rgb(255 255 255 / .09);
+  --forge-nav-current-fill: rgb(255 255 255 / .12);
+  --forge-nav-current-sheen: linear-gradient(180deg, rgb(255 255 255 / .035), transparent);
   --forge-settings-row-hover: rgba(183,205,224,.055);
   --forge-shell-filter: blur(8px);
   --forge-summary-fill: rgb(from var(--forge-glass-fill) r g b / 1);
@@ -67,9 +67,9 @@
   --forge-nav-shadow: none;
   --forge-nav-hover: rgba(15,30,22,.13);
   --forge-nav-row-hover: rgba(15,30,22,.055);
-  --forge-nav-selected-fill: rgba(72,111,145,.07);
-  --forge-nav-current-fill: rgba(72,111,145,.12);
-  --forge-nav-current-edge: rgba(54,89,121,.30);
+  --forge-nav-selected-fill: rgb(24 34 44 / .074);
+  --forge-nav-current-fill: rgb(24 34 44 / .10);
+  --forge-nav-current-sheen: linear-gradient(180deg, transparent, rgb(24 34 44 / .025));
   --forge-settings-row-hover: rgba(76,107,132,.035);
 }
 :root.forge-ink-mountain[data-forge-surface="landing"] {
@@ -176,7 +176,7 @@
   background-color: transparent !important;
 }
 /* Your dot uses the native messaging shell rather than the Codex thread shell.
- * Clear only layout paint. Preserve message bubbles, menus and drop overlays. */
+ * Clear only layout paint. Bubble fills are scoped separately below. */
 :root.forge-ink-mountain[data-forge-background-ready="true"] #root .messaging-root.messaging-embedded,
 :root.forge-ink-mountain[data-forge-background-ready="true"] #root .messaging-root.messaging-embedded .thread-pane {
   background: transparent !important;
@@ -311,7 +311,37 @@
   border-radius: var(--composer-radius) !important;
   corner-shape: var(--composer-corner-shape) !important;
 }
-/* User messages retain the same native paint treatment in both themes. */
+/* Tint the existing text surfaces with the wallpaper sample. Keep the
+ * native contours and highlights, without adding a border or shadow. */
+@media screen and (forced-colors: none) {
+  :root.forge-ink-mountain {
+    --forge-bubble-sample: var(--forge-sidebar-sampled-color, var(--forge-jade-light, #abc4d5));
+    --forge-bubble-tone: color-mix(in srgb, var(--forge-bubble-sample) 28%, var(--forge-lacquer, #536f73));
+    --forge-bubble-sent: rgb(from var(--forge-bubble-tone) r g b / .45);
+    --forge-bubble-received: rgb(from var(--forge-composer-bg, #172328) r g b / .40);
+    --forge-bubble-sheen: linear-gradient(120deg, rgb(255 255 255 / .075), rgb(255 255 255 / .025));
+  }
+  :root.forge-ink-mountain[data-forge-native-theme="light"] {
+    --forge-bubble-sent: rgb(from var(--forge-bubble-tone) r g b / .23);
+    --forge-bubble-received: rgb(255 255 255 / .52);
+    --forge-bubble-sheen: linear-gradient(120deg, rgb(255 255 255 / .24), transparent);
+  }
+  :root.forge-ink-mountain[data-forge-background-ready="true"] #root :is(
+    [data-user-message-bubble="true"].bg-user-message.rounded-2xl,
+    .messaging-root.messaging-embedded .message-row .message-bubble-surface > .message-bubble:has(> .message-text):not([data-option-picker-choice], :has([data-orbit-message-parts], .big-emoji))
+  ) {
+    background-color: var(--forge-bubble-fill, var(--forge-bubble-received)) !important;
+    background-image: var(--forge-bubble-sheen) !important;
+  }
+  :root.forge-ink-mountain[data-forge-background-ready="true"] #root [data-user-message-bubble="true"].bg-user-message.rounded-2xl,
+  :root.forge-ink-mountain[data-forge-background-ready="true"] #root .messaging-root.messaging-embedded .message-row.self:not(.assistant) {
+    --forge-bubble-fill: var(--forge-bubble-sent);
+  }
+  :root.forge-ink-mountain[data-forge-background-ready="true"][data-forge-native-theme="light"] #root
+    .messaging-root.messaging-embedded .message-row.self:not(.assistant) .message-bubble-surface > .message-bubble:has(> .message-text):not([data-option-picker-choice], :has([data-orbit-message-parts], .big-emoji)) {
+    --messaging-outgoing-foreground: var(--color-text-primary, #18252f);
+  }
+}
 /* Dark conversation ink must remain readable over the scene's bright snow.
  * Scope semantic tokens to conversation content, leaving syntax and controls
  * with their native status colours. Links also retain a non-colour cue. */
@@ -461,8 +491,8 @@
   color: var(--forge-nav-ink) !important;
   text-shadow: var(--forge-nav-shadow);
 }
-/* Use an inset outline to distinguish the current chat from a selection.
- * Native drop rows keep their own paint and ring.
+/* Let the sampled navigation color show through. The current chat uses a
+ * slightly stronger wash than a selection. Keep native focus and drop rings.
  */
 @media (forced-colors: none) {
 /* New Chat and the shared navigation item can paint on the row or its pseudo.
@@ -492,7 +522,7 @@
 }
 :root.forge-ink-mountain .sidebar-navigation:not([data-activity-sidebar-host]) [data-app-action-sidebar-thread-row].sidebar-item[data-app-action-sidebar-thread-active="true"]:not([data-file-drop-active="true"]):not([class~="bg-text-info/10"], [class~="bg-text-accent/10"]):not([data-activity-sidebar-host] *) {
   background-color: var(--forge-nav-current-fill) !important;
-  box-shadow: inset 0 0 0 1px var(--forge-nav-current-edge) !important;
+  background-image: var(--forge-nav-current-sheen) !important;
 }
 }
 /* The Windows application menu is a direct sibling of the workspace.
@@ -746,15 +776,15 @@
   background-color: transparent !important;
 }
 
-/* The current workspace shares a native backing between retained pages.
- * Its motion inset and corners remain authoritative while the viewport scene
- * continues behind the sidebar, titlebar and active content. The alternate
- * tab layout paints the same surface on a main-content wrapper's ::before. */
+/* The current page paints its own backing on ::before, with a separate
+ * outline on ::after. Leave the motion inset, corners and edge intact.
+ * Earlier workspaces used a shared painted sibling instead. */
 :root.forge-ink-mountain[data-forge-background-ready="true"] [data-app-shell-frame][data-app-shell-page-surface="true"] {
   background-color: transparent !important;
   background-image: none !important;
 }
 
+:root.forge-ink-mountain[data-forge-background-ready="true"] [data-app-shell-page-surface="true"] > [data-app-shell-surface-backing="true"][aria-hidden="true"]::before,
 :root.forge-ink-mountain[data-forge-background-ready="true"] [data-app-shell-page-surface] [data-app-shell-workspace="true"] > [data-app-shell-surface-backing="true"][aria-hidden="true"],
 :root.forge-ink-mountain[data-forge-background-ready="true"] [class~="electron:before:bg-surface"]:has(> :is([data-app-shell-main-pane], [data-app-shell-main-content-layout]))::before {
   background-color: transparent !important;
@@ -855,7 +885,9 @@
   opacity: 0;
 }
 
-:root.forge-ink-mountain[data-forge-surface="thread"] [data-forge-background-veil] {
+/* Settings borrows the thread veil on the existing image, even when opened
+ * from the landing page. Closing it restores the underlying surface. */
+:root.forge-ink-mountain:is([data-forge-surface="thread"], [data-forge-settings-veil="true"]) [data-forge-background-veil] {
   opacity: var(
     --forge-layer-thread-veil,
     calc(1 - var(--forge-thread-color-retention))
@@ -864,20 +896,17 @@
 
 /* A minimum dark reading tint bounds contrast even on white snow. Reuse the
  * existing veil so route transitions do not add another composited surface. */
-:root.forge-ink-mountain[data-forge-native-theme="dark"][data-forge-surface="thread"] [data-forge-background-veil] {
+:root.forge-ink-mountain[data-forge-native-theme="dark"]:is([data-forge-surface="thread"], [data-forge-settings-veil="true"]) [data-forge-background-veil] {
   background-image: linear-gradient(var(--forge-reading-tint), var(--forge-reading-tint)) !important;
   opacity: max(var(--forge-reading-min-opacity), var(--forge-layer-thread-veil, .25));
 }
 
 /* Fixed battle art can include black ink under any line of a light thread.
  * Keep paper dense enough to read on the darkest manual selection too. */
-:root.forge-ink-mountain[data-forge-native-theme="light"][data-forge-surface="thread"] [data-forge-background-veil] {
+:root.forge-ink-mountain[data-forge-native-theme="light"]:is([data-forge-surface="thread"], [data-forge-settings-veil="true"]) [data-forge-background-veil] {
   background-image: linear-gradient(#fff, #fff) !important;
   opacity: clamp(.74, calc(.90 - var(--forge-layer-thread-veil, .25) * .2), .87);
 }
-
-/* Settings retains the current surface's veil, including the light-mode veil.
- * A second settings-only override would visibly darken the same wallpaper. */
 
 /* Native browser webviews are portaled beside #root under body. Keep the
  * native stacking order: a positive root z-index would cover the guest view.

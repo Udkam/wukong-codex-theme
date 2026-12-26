@@ -9,6 +9,7 @@ import postcss from 'postcss';
 import { PNG } from 'pngjs';
 import { loadNativeBundle, nodes, ownNodes, prop, text, key, nativeFunction, nativeObject, presentationHarness, callTarget } from './native-bundle-current-helper.mjs';
 import { loadQuotaNative } from './native-quota-current-helper.mjs';
+import { sidebarThreadRow } from './native-sidebar-current-helper.mjs';
 import { makeApplyExpression, makeStyleUpdateExpression } from '../runtime/injection-plan-v13.mjs';
 
 fs.mkdirSync(new URL('../work/native-boundary/',import.meta.url),{recursive:true});
@@ -599,11 +600,8 @@ const loadSidebarRowNative = () => {
     'data-app-action-sidebar-thread-pinned': 'false', 'data-app-action-sidebar-thread-row': '',
     'data-app-action-sidebar-thread-selected': 'false'
   });
-  const rowRecords = bundle.findModules(['data-sidebar-cycle-item', 'hasNavigationButton', 'isHighlighted', 'sidebar-item']);
-  assert.equal(rowRecords.length, 1, 'Shared native sidebar interaction renderer changed');
-  const rowRecord = rowRecords[0], exports = bundle.exports(rowRecord);
-  const rowExport = Object.values(exports).find(node => /FunctionExpression/.test(node.type));
-  const rowFunction = nativeFunction(rowRecord, rowExport.start), rowNodes = rowFunction.nodes;
+  const { selectedClass: selectClass, styles, thread: threadRecord, rowRecord, row: rowFunction } = sidebarThreadRow(bundle);
+  const rowNodes = rowFunction.nodes;
   const pressOptions = rowNodes.find(node => node.type === 'ObjectExpression' && prop(node, 'onSelect') && prop(node, 'isDisabled'));
   const pressBinding = rowNodes.find(node => node.type === 'AssignmentExpression' && node.right === pressOptions)?.left.name;
   const pressCall = rowNodes.find(node => node.type === 'CallExpression' && node.arguments[0]?.name === pressBinding);
@@ -614,18 +612,13 @@ const loadSidebarRowNative = () => {
   // The current Rspack row passes its conditional classes as an object.
   // Preserve the same truthy keys as the native class-name helper.
   const join = harness.modules.on57.A;
-  harness.modules.on57.A = (...values) => join(...values.map(value =>
+  harness.modules.on57.$ = harness.modules.on57.A = (...values) => join(...values.map(value =>
     value && typeof value === 'object' && !Array.isArray(value)
       ? Object.keys(value).filter(key => value[key]) : value));
   const renderRow = harness.compile(rowFunction, { [pressMember.object.name]: { [key(pressMember.property)]: () => ({}) } });
   const hoverClass = 'bg-secondary-ghost-hover';
-  const selectClass = 'data-[app-action-sidebar-thread-selected=true]:' + hoverClass;
   const fileDropClass = 'data-[file-drop-active=true]:' + hoverClass;
-  const threadRecords = bundle.findModules(selectClass);
-  assert.equal(threadRecords.length, 1, 'Native selected-thread paint class changed');
-  const threadRecord = threadRecords[0];
-  assert.ok(Object.values(bundle.imports(threadRecord)).some(ref => ref.id === rowRecord.id), 'Thread presentation must use the shared row');
-  assert.ok(threadRecord.source.includes(fileDropClass), 'Native file-drop feedback changed');
+  assert.ok(styles.source.includes(fileDropClass), 'Native file-drop feedback changed');
   assert.ok(threadRecord.source.includes('before:pointer-events-auto before:absolute before:inset-0'), 'Native link hitbox changed');
   const threadContentClass = nodes(threadRecord.ast).map(text).find(value => value.startsWith('flex h-full w-full items-center text-sm leading-4'));
   assert.ok(threadContentClass, 'Native thread link and trailing action layout carrier changed');
@@ -644,7 +637,7 @@ const loadSidebarRowNative = () => {
   assert.ok(css.includes('.' + hoverClass + '{background-color:var(--color-background-secondary-ghost-hover)'));
   assert.ok(rowFunction.source.includes('bg-text-accent/10 ring-2 ring-inset ring-ring'), 'Native drop target fill and ring changed');
   assert.ok(rowFunction.source.includes('"aria-current":'));
-  const navRecords = bundle.findModules(['data-sidebar-navigation-root', 'data-sidebar-flat']);
+  const navRecords = bundle.findModules(['"data-sidebar-navigation-root":', '"data-sidebar-flat":', 'app-shell-floating-left-panel']);
   const newChatRecords = bundle.findModules(['sidebarElectron.newThread', 'sidebar-new-chat'])
     .filter(record => Object.values(bundle.imports(navRecords[0])).some(entry => entry.id === record.id));
   assert.equal(navRecords.length, 1, 'Native sidebar navigation owner changed');
@@ -678,7 +671,7 @@ const loadSidebarRowNative = () => {
   assert.equal(items.length, 2, 'Labelled and icon-only New Chat must use the shared navigation item');
   const itemImport = bundle.imports(newChatRecord)[items[0].arguments[0].object.name];
   const itemRecord = bundle.module(itemImport.id), itemExport = bundle.exports(itemRecord)[key(items[0].arguments[0].property)];
-  const styleOwners = bundle.findModules(['hover:before:bg-secondary-ghost-hover', 'sidebar-item relative shrink-0']);
+  const styleOwners = bundle.findModules(['hover:before:bg-secondary-ghost-hover', 'sidebar-item context-menu-focus relative shrink-0']);
   assert.equal(styleOwners.length, 1, 'Native navigation class helper changed');
   const itemImports = bundle.imports(itemRecord);
   const shared = ownNodes(itemRecord.ast).find(n => n.type === 'FunctionDeclaration' && n.id.name === itemExport.name);
@@ -686,9 +679,9 @@ const loadSidebarRowNative = () => {
     itemImports[callTarget(n)?.object?.name]?.id === styleOwners[0].id), 'Navigation uses the shared style helper');
   const itemClasses = nodes(styleOwners[0].ast).map(text);
   const navClass = ownNodes(navRecord.ast).map(node => text(node.init)).find(value => /^Navigation-\S+$/.test(value));
-  const navItem = itemClasses.find(value => value.startsWith('sidebar-item relative shrink-0'));
-  const navElementHover = itemClasses.find(value => value.startsWith('browser:hover:bg-secondary-ghost-hover '));
-  const navPseudoHover = itemClasses.find(value => value.startsWith('browser:hover:before:bg-secondary-ghost-hover '));
+  const navItem = itemClasses.find(value => value.includes('sidebar-item context-menu-focus relative shrink-0'));
+  const navElementHover = itemClasses.find(value => value === 'data-[state=open]:bg-secondary-ghost-hover');
+  const navPseudoHover = itemClasses.find(value => value === 'data-[state=open]:before:bg-secondary-ghost-hover');
   const navPseudoBase = itemClasses.find(value => value.includes('before:pointer-events-none before:absolute before:inset-0'));
   assert.ok(navClass && navItem && navElementHover && navPseudoHover && navPseudoBase,
     'Native shared navigation item paint ownership changed');
@@ -756,9 +749,8 @@ test('current native sidebar distinguishes the current chat, multi-selection and
     const observations = [];
     for (const [id, pseudo] of [['new-chat', null], ['nav-destination', '::before']]) {
       const item = page.locator('#' + id);
-      // The desktop navigation item now paints via data-state. Its
-      // hover utility is restricted to browser windows.
-      await item.hover();
+      // Test the open state independently of optional pointer hover.
+      await page.mouse.move(770, 620);
       await item.evaluate(e => e.dataset.state = 'open');
       observations.push(await item.evaluate((element, selector) => {
         const probe = document.createElement('span');
@@ -845,9 +837,9 @@ test('current native sidebar distinguishes the current chat, multi-selection and
         assert.notEqual(current.project.background, current.active.background, 'Project hover and current-chat fills are distinct');
         assert.notEqual(current.project.background, current.selected.background, 'Project hover and multi-selection fills are distinct');
         assert.notEqual(current.active.background, current.selected.background, 'The current chat has its own fill');
-        assert.equal(current.active.image, 'none');
+        assert.match(current.active.image, /^linear-gradient/);
         assert.equal(current.selected.image, 'none');
-        assert.match(current.active.shadow, / 0px 0px 0px 1px inset$/, 'Only the current chat receives a 1px inset edge');
+        assert.equal(current.active.shadow, previous.active.shadow, 'No theme ring on the current chat');
         assert.equal(current.selected.shadow, previous.selected.shadow, 'A multi-selected row keeps its native shadow');
         await page.locator('#active').evaluate(e => e.setAttribute('data-app-action-sidebar-thread-selected', 'false'));
         assert.deepEqual(await paint(page, 'active'), current.active, 'The current chat has the same paint outside multi-selection');
@@ -872,7 +864,7 @@ test('current native sidebar distinguishes the current chat, multi-selection and
         }
         await page.locator('#selection-sidebar').evaluate(e => e.dir = 'rtl');
         const rtlBefore = await geometry(page);
-        assert.deepEqual(await paint(page, 'active'), current.active, 'The inset edge and fill are symmetric in RTL');
+        assert.deepEqual(await paint(page, 'active'), current.active, 'The current chat fill is symmetric in RTL');
         assert.deepEqual(await paint(page, 'selected'), current.selected, 'Multi-selection paint is symmetric in RTL');
         await page.locator('#theme-under-test').evaluate((e, css) => e.textContent = css, previousTheme);
         assert.deepEqual(await geometry(page), rtlBefore);

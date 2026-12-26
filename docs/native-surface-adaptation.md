@@ -74,13 +74,17 @@ Dots 的 `.messaging-root.messaging-embedded .composer-wrap` 使用不透明底�
 
 执行状态文字的原生 cadenced 蒙版扫光及旧式 text-clip 扫光保持。实机对照中仅关闭输入框背景模糊后，用户确认移动遮盖消失；限制状态行 paint 范围的候选无效，已撤回。正式规则只在 `data-thread-composer-backdrop` 内的 default／opaque／secondary 非拖放输入表面令 `--composer-layout-surface-backdrop-filter:none`。普通对话的半透明底色、高光和阴影保留；首页输入主体及独立菜单继续使用自己的玻璃滤镜。临时模糊诊断规则已移除。离线夹具不声称重现 Windows 合成异常，而是验证真实动画保留、绘制范围、输入框像素稳定及材质边界。
 
-## 当前工作区与资料页（2026-11-22，v129）
+## 工作区与资料页（2026-12-26，v142）
 
-当前核对 Windows Codex 26.1117.4957.0，包内 26.1117.41037。工作区在 retained pages 之外共用 `data-app-shell-surface-backing` 空装饰叶，原生侧栏动画控制其 inset 和圆角。壁纸继续覆盖视口，准备就绪后清除 frame 自己的窗口底色、docked 渐变及 backing 的底色；另一种 unified-tabs 布局在 main-content 直接包装的 `::before` 绘制同样底色，按相同就绪状态清除。布局、原生边缘细线和非主题状态不变。
+Windows Codex 26.1218.6710.0 的每个页面有独立底板。`[data-app-shell-page-surface="true"]` 的直接子节点 `[data-app-shell-surface-backing="true"][aria-hidden="true"]` 用 `::before` 绘制底色，用 `::after` 绘制边线。只在壁纸就绪后清除前者的背景，保留原生侧栏宽度、圆角、描边及层级。未解码或退出主题时由客户端绘制原底色。对照测试须保留工作区原有的层叠上下文，否则负层级底色可能落到壁纸之后，无法复现遮挡。
+
+全宽视图优先读取可见的右侧布局按钮。按钮未挂载时，新版沿活动页面的直接子页面容器查找可见主窗格的 `data-app-shell-workspace-layout`。非活动页面不触发主题暂停。
 
 普通内容及 viewer header 的顶部渐变现在读取 `--app-shell-content-fade`。仅清除对应主内容或 header 内空、aria-hidden、pointer-events-none 的背景图；保留高度、定位、原生透明度和控件。Dots 继续按动态锚点清除自己的空装饰叶。
 
-新版设置用 `.settings-dialog` 统一绘制窗口材质，`.settings-dialog-sidebar` 提供阅读底色。`data-settings-panel` 内默认卡片已变为透明平铺行，主题让出其原生背景变量，显式 boxed 卡片继续使用玻璃底色。资料设置页没有 settings-panel 祖先，按 `data-settings-search-root` 及其直接 `data-profile-scroll` 子节点识别自己的背景壳；不依赖设置窗口容器。
+可见的 `[data-settings-panel]` 或 `.settings-dialog` 激活 `data-forge-settings-veil="true"`。设置与会话共用壁纸层上的阅读遮罩，按深浅模式及当前图片的参数计算强度。进入设置时保留原页面类型与图片，退出后恢复原页面的遮罩规则。隐藏的设置页和普通表单不触发遮罩。
+
+设置弹窗用 `.settings-dialog` 绘制窗口材质，`.settings-dialog-sidebar` 提供阅读底色。`data-settings-panel` 内默认卡片为透明平铺行，显式 boxed 卡片继续使用玻璃底色。独立资料设置页没有 settings-panel 祖先，按 `data-settings-search-root` 及其直接 `data-profile-scroll` 子节点识别自己的背景壳。
 
 首页字标的资源、168px 尺寸、文案及宿主透明度保持原样；首页壁纸不叠加灰雾或额外边缘遮罩。当前深浅色组件夹具与验证边界见 [预览说明](previews/README.md) 和 [验证记录](VALIDATION.md)。
 
@@ -102,7 +106,7 @@ Windows Codex 26.1111.2228.0 的 ThreadScrollLayout 通过外壳的 `::before` �
 
 ## 侧栏行材质与首页首帧
 
-共享 sidebar-item 行使用原生 active、selected、hover 和菜单状态。主题按 data-app-action-sidebar-project-row／thread-row 区分项目与聊天：项目悬停和菜单用局部 ghost token，selected 聊天用淡冷色底，active 聊天覆盖为更清晰的冷色底及 1 CSS px 内描边。内描边由行自身的 inset box-shadow 绘制，沿用原生圆角，不占用链接的 ::before 热区或键盘焦点轮廓。拖放状态、activity-sidebar-host 和 forced-colors 保持原生绘制；左右书写方向使用同样的完整描边。
+共享 sidebar-item 行使用原生 active、selected、hover 和菜单状态。项目悬停和菜单使用局部 ghost 变量，多选聊天使用淡底色，当前聊天叠加轻微的纵向渐变。深色模式用白色提亮侧栏原色，浅色模式用灰蓝色轻压亮度。行本身不添加描边或投影，沿用原生圆角，保留链接的 ::before 热区和键盘焦点轮廓。拖放状态、activity-sidebar-host 和 forced-colors 保持原生绘制。
 
 Windows Codex 26.1106.6628.0 使用 secondary ghost 变量绘制悬停和展开菜单。v124 在两类侧栏行内同时映射新版 secondary 和旧版 primary 变量。新版以 `bg-text-accent/10` 标记拖放目标，主题在此状态让出底色和描边，文件拖放继续由 `data-file-drop-active` 隔离。
 
@@ -194,7 +198,7 @@ PageSurface、CodeSurface、Popover、FloatingSurface、确认／语音面板、
 | 图标轨道、应用顶栏 | sidebar rail、ApplicationMenuTopBar | 按实际图片裁切采样填色，不拼接固定宽高遮罩 |
 | 宽侧栏 | 停靠 aside 内的 data-sidebar-navigation-root，浮动 aside 独立 | 按实际壁纸裁切取色，停靠和浮动各自绘制一层，排除设置和 Activity |
 | 导航文字 | ConversationSidebar / Navigation 范围 | 局部颜色变量随材质变化，不覆盖全局原生文字 |
-| 对话、dots | conversation 属性、embedded messaging | 风景队列与深色阅读色；原生消息气泡和操作语义保留 |
+| 对话、Dots | `[data-user-message-bubble]`、嵌入消息行的 `.message-bubble-surface > .message-bubble` | 壁纸就绪后仅调整文字气泡的底色和高光。发送色复用侧栏采样，接收色按当前场景调节。保留原生轮廓、布局与操作，跳过分段容器、大表情和选择控件。 |
 | 输入框 | composer-surface-variant、composer-body | 使用原生绘制变量，首页 body 和对话 root 各自拥有表面 |
 | 项目、分支信息条 | utility-bar-scroll-area、具体 navigation target | 按控件归属识别，不依赖固定行高或工具类顺序 |
 | 目标、排队消息 | 带原生底色的 data-composer-rail-item；含透明状态条的浮动输入框实际背景子节点 | 材质载体停用背景采样，保留底色、高光、原生边框及分隔线；队列子项沿用原生绘制 |

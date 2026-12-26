@@ -88,9 +88,8 @@ test('installed renderer ASAR remains the authoritative native geometry contract
     '[data-sticky]:before', '.sidebar-navigation{']) {
     assert.ok(css.includes(token), 'native CSS contract drift: '+token);
   }
-  // The new frame replaced PageSurface's CSS-module leaf with an explicit
-  // decorative workspace sibling and a utility-based alternate ::before.
-  // Bind their renderer relationships rather than accepting a renamed hash.
+  // Resolve the native page decoration through its CSS module and keep
+  // the alternate desktop wrapper bound to the layout branch.
   const shell = loadNativeShell({ bundle });
   assert.equal(shell.backing.render({ sidebarOpen: true, leftInset: 308 }).props.style.insetInlineStart, '308px');
   assert.equal(shell.backing.render({ sidebarOpen: false }).props.style.insetInlineStart, '0px');

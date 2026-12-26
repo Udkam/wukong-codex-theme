@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
+import { cssFor } from '../shared/theme-model.mjs';
+import { makeApplyExpression } from '../runtime/injection-plan-v13.mjs';
 import { chromium } from '@playwright/test';
-import { loadNativeBundle, nodes, prop, text, key, nativeFunction, nativeObject, presentationHarness } from './native-bundle-current-helper.mjs';
+import { loadNativeBundle, nodes, prop, text, key, nativeFunction, presentationHarness } from './native-bundle-current-helper.mjs';
 
 const theme = fs.readFileSync(new URL('../runtime/wukong-codex-theme-background-v13.css', import.meta.url), 'utf8');
 const bundle = loadNativeBundle();
@@ -10,11 +13,23 @@ const jsx = node => node.type === 'CallExpression' && node.arguments[1]?.type ==
 const unique = (records, message) => { assert.equal(records.length, 1, message); return records[0]; };
 const literalClass = (record, marker) => nodes(record.ast).map(text).find(value => value.includes(marker));
 
-const panel = unique(bundle.findModules(['data-codex-history-swipe-page', 'data-settings-panel']), 'Native routed settings owner changed');
+const panel = unique(bundle.findModules(['contextualNavigation', '"data-settings-panel"']), 'Native routed settings owner changed');
 const panelNodes = nodes(panel.ast).filter(node => jsx(node) && prop(node.arguments[1], 'data-settings-panel'));
 assert.equal(panelNodes.length, 2, 'Both routed and dialog settings must use the same semantic panel');
-assert.ok(panelNodes.every(node => prop(node.arguments[1], 'data-settings-panel').type === 'UnaryExpression'), 'Settings marker stays unconditional');
-const panelClass = text(prop(panelNodes.find(node => prop(node.arguments[1], 'data-codex-history-swipe-page')).arguments[1], 'className'));
+// The desktop shell now owns history swipes. Both settings branches omit
+// the marker for standalone content, e.g. a detached profile.
+for (const node of panelNodes) {
+  const owner = nativeFunction(panel, node.start);
+  const binding = prop(node.arguments[1], 'data-settings-panel');
+  const gate = owner.nodes.find(n => n.type === 'VariableDeclarator' && n.id.name === binding.name && n.init)?.init;
+  assert.equal(gate?.operator, '||');
+  assert.equal(gate.left.operator, '!');
+  assert.equal(gate.right.operator, 'void');
+  const standalone = owner.nodes.find(n => n.type === 'Property' && key(n.key) === 'standalone');
+  const flag = owner.nodes.find(n => n.type === 'VariableDeclarator' && n.id.name === gate.left.argument.name);
+  assert.equal(flag.init.right.name, standalone.value.name);
+}
+const panelClass = unique(panelNodes.map(node => text(prop(node.arguments[1], 'className'))).filter(name => name.split(' ').includes('h-full')), 'Settings route must retain its full-height panel');
 const dialog = unique(bundle.findModules(['settings-dialog-backdrop', 'settings-dialog overflow-hidden']), 'Native settings window changed');
 const dialogCall = nodes(dialog.ast).find(node => jsx(node) && prop(node.arguments[1], 'contentClassName'));
 assert.equal(text(prop(dialogCall.arguments[1], 'overlayClassName')), 'settings-dialog-backdrop');
@@ -39,12 +54,13 @@ const layout = unique(bundle.findModules(['group/settings mx-auto flex w-full fl
 const contentClass = literalClass(layout, 'flex h-full min-h-0 flex-col electron:overflow-hidden electron:bg-surface');
 const groupClass = literalClass(layout, 'group/settings mx-auto flex w-full flex-col');
 const card = unique(bundle.findModules(['--settings-surface-background', 'recommendation']), 'Native settings card changed');
-const cardFunction = nativeFunction(card, '--settings-surface-background');
-const harness = presentationHarness(bundle);
-const classesImport = Object.entries(bundle.imports(card)).find(([, imported]) => Object.values(bundle.exports(bundle.module(imported.id))).some(value => text(value).includes('[&>*:not(:last-child)]')));
-assert.ok(classesImport, 'Settings card dividers remain owned by its native CSS export');
-const classes = Object.fromEntries(Object.entries(bundle.exports(bundle.module(classesImport[1].id))).map(([name, value]) => [name, nativeObject(bundle.module(classesImport[1].id), value)]));
-const renderCard = harness.compile(cardFunction, { [classesImport[0]]: classes });
+// Variants are now defined at module scope. Use the native card and its
+// static divider classes and identity helper, without loading settings logic.
+const deps = Object.values(bundle.imports(card)).map(ref => bundle.module(ref.id));
+const divider = unique(deps.filter(r => literalClass(r, '[&>*:not(:last-child)]')), 'Native divider styles changed');
+const identity = unique(deps.filter(r => /tw:function\((\w+)\)\{return \1\}/.test(r.source)), 'Native class identity changed');
+const harness = presentationHarness(bundle, [card.id, divider.id, identity.id]);
+const renderCard = harness.load(card.id)[unique(Object.keys(bundle.exports(card)), 'Native settings card export changed')];
 const defaultCard = renderCard({ variant: 'default', children: 'Fixture options' });
 const boxedCard = renderCard({ variant: 'boxed', children: 'Fixture options' });
 const flatMarker = '[[data-settings-panel]_&]:[--settings-surface-background:transparent]';
@@ -53,6 +69,71 @@ assert.ok(!boxedCard.props.className.split(' ').includes(flatMarker), 'Explicit 
 assert.ok(defaultCard.props.style.backgroundColor.includes('--settings-surface-background'));
 const escape = value => String(value).replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 const cardHtml = (id, tree) => `<div id="${id}" class="${escape(tree.props.className)}" style="background-color:${escape(tree.props.style.backgroundColor)}"><button class="text-default" data-native-control>Preference</button><button disabled class="text-secondary" data-native-control>Unavailable</button></div>`;
+
+test('settings uses one thread veil over the current image and restores the prior surface', async () => {
+  const active = JSON.parse(fs.readFileSync(new URL('../themes/active.json', import.meta.url), 'utf8'));
+  const entry = active.background.gallery.find(item => item.slot === 'B16');
+  const url = 'data:image/jpeg;base64,' + fs.readFileSync(new URL('../themes/' + entry.asset, import.meta.url)).toString('base64');
+  const variables = cssFor({ ...active, background: { ...active.background, fixedSlot: entry.slot } }, [{ ...entry, url }]);
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 560 }, reducedMotion: 'reduce' });
+    await page.setContent(`<html data-theme="dark" data-codex-window-type="electron"><style>${bundle.css()}</style>
+      <style>body{margin:0}main{height:100vh}#settings{position:absolute;inset:0;padding:72px 12%;font-size:16px;line-height:1.65}
+      #settings h1{font-size:26px;font-weight:600}#settings p{margin:18px 0}#settings [data-row]{display:flex;justify-content:space-between;padding:18px 0;border-bottom:1px solid currentColor}</style>
+      <div id="root"><main data-app-shell-main-surface="default"><div id="origin" data-feature="game-source">Home</div>
+      <div hidden id="settings" data-settings-panel class="text-default ${panelClass}"><h1>外观</h1><p>主题与显示</p>
+      <div data-row>配色模式<span>跟随系统</span></div><div data-row>界面字号<span>默认</span></div>
+      <p>设置页遮罩 · 原生组件样式与示例内容</p></div></main></div></html>`);
+    await page.evaluate(makeApplyExpression({ styleSheet: theme, variables }));
+    await page.waitForSelector('html[data-forge-background-ready=true]');
+    const veil = page.locator('[data-forge-active=true] [data-forge-background-veil]');
+    const paint = () => veil.evaluate(e => [getComputedStyle(e).opacity, getComputedStyle(e).backgroundImage]);
+    const original = await veil.elementHandle();
+    const toggle = async open => {
+      await page.locator('#settings').evaluate((e, show) => {
+        e.hidden = !show;
+        document.getElementById('origin').hidden = show;
+      }, open);
+      await page.waitForFunction(show => document.documentElement.dataset.forgeSettingsVeil === String(show), open, { timeout: 3000 });
+      assert.equal(await original.evaluate(e => e === document.querySelector('[data-forge-active=true] [data-forge-background-veil]')), true);
+      assert.equal(await veil.count(), 1);
+    };
+    const setMode = async mode => {
+      await page.emulateMedia({ colorScheme: mode });
+      await page.evaluate(value => {
+        const root = document.documentElement;
+        root.classList.toggle('electron-dark', value === 'dark');
+        root.classList.toggle('electron-light', value === 'light');
+        root.style.colorScheme = root.dataset.theme = value;
+      }, mode);
+      await page.waitForFunction(value => document.documentElement.dataset.forgeNativeTheme === value, mode);
+    };
+    const readings = {};
+    for (const mode of ['dark', 'light']) {
+      await setMode(mode);
+      assert.equal((await paint())[0], '0');
+      await toggle(true);
+      readings[mode] = await paint();
+      assert.ok(Number(readings[mode][0]) >= .68);
+      const dir = process.env.WUKONG_SETTINGS_VEIL_PREVIEW_DIRECTORY;
+      if (dir) await page.screenshot({ path: path.join(dir, mode + '-settings-veil-20261226.png') });
+      await toggle(false);
+      assert.equal((await paint())[0], '0');
+    }
+    await page.locator('#origin').evaluate(e => { e.removeAttribute('data-feature'); e.setAttribute('data-virtualized-turn-content', ''); });
+    await page.evaluate(() => window.__wukongCodexThemeRuntimeV13.refresh());
+    await page.waitForSelector('html[data-forge-surface=thread]');
+    for (const mode of ['light', 'dark']) {
+      await setMode(mode);
+      assert.deepEqual(await paint(), readings[mode]);
+      await toggle(true);
+      assert.deepEqual(await paint(), readings[mode]);
+      await toggle(false);
+      assert.deepEqual(await paint(), readings[mode]);
+    }
+  } finally { await browser.close(); }
+});
 
 test('current settings window and profile-settings shells receive material while native flat rows stay transparent', async () => {
   const browser = await chromium.launch({ headless: true });

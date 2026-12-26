@@ -1,4 +1,5 @@
-import { sidebarOwners } from './native-sidebar-current-helper.mjs';
+import { sidebarOwners, sidebarThreadRow } from './native-sidebar-current-helper.mjs';
+import { catalogHeaderClasses } from './native-shell-current-helper.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,7 +8,7 @@ import postcss from 'postcss';
 import { chromium } from '@playwright/test';
 import { cssFor, SCENE_TONES } from '../shared/theme-model.mjs';
 import { makeApplyExpression, RESTORE_EXPRESSION } from '../runtime/injection-plan-v13.mjs';
-import { loadNativeBundle, nodes, ownNodes, prop, key, text, nativeFunction, nativeObject, presentationHarness } from './native-bundle-current-helper.mjs';
+import { loadNativeBundle, nodes, ownNodes, prop, key, text, nativeObject, presentationHarness } from './native-bundle-current-helper.mjs';
 
 const theme = fs.readFileSync(new URL('../runtime/wukong-codex-theme-background-v13.css', import.meta.url), 'utf8');
 const active = JSON.parse(fs.readFileSync(new URL('../themes/active.json', import.meta.url), 'utf8').replace(/^\uFEFF/, ''));
@@ -37,11 +38,7 @@ const loadSidebar = () => {
   const settingsScroll = one(nodes(settingsPage.ast).filter(node => jsx(node) && prop(node.arguments[1], 'data-settings-nav-scroll-container')), 'Native settings scroll root changed');
   assert.equal(text(settingsScroll.arguments[0]), 'div');
 
-  const stickyCandidates = bundle.findModules(['--app-shell-titlebar-left-inset', 'data-scroll-collapse', 'data-sticky']);
-  const sticky = one(stickyCandidates.flatMap(record => nodes(record.ast).filter(node => node.type === 'FunctionDeclaration' && node !== record.ast &&
-    nodes(node).some(child => child.type === 'ObjectExpression' && prop(child, 'data-sticky') && prop(child, 'data-scroll-collapse'))).map(fn => ({ record, fn }))), 'Native catalog header changed');
-  assert.ok(Object.values(bundle.exports(sticky.record)).some(value => value.name === sticky.fn.id.name));
-  const stickyClass = one([...new Set(nodes(sticky.fn).map(text).filter(value => /^shell-[\w-]+$/.test(value)))], 'Native catalog header class changed');
+  const stickyClass = catalogHeaderClasses(bundle).shell;
 
   const marker = one(bundle.findModules(['data-app-action-sidebar-thread-selected', 'sidebarProjectRow:']), 'Native sidebar attributes changed');
   const map = nodes(marker.ast).find(node => node.type === 'VariableDeclarator' && prop(node.init, 'sidebarThreadActive'));
@@ -49,11 +46,7 @@ const loadSidebar = () => {
   const attributes = nativeObject(marker, map.init);
   const attrs = name => new Function(map.id.name, `return (${marker.source.slice(prop(helpers.init, name).start, prop(helpers.init, name).end)});`)(attributes);
   const threadAttributes = attrs('sidebarThreadRow'), projectAttributes = attrs('sidebarProjectRow');
-  const selectedClass = 'data-[app-action-sidebar-thread-selected=true]:bg-secondary-ghost-hover';
-  const thread = one(bundle.findModules(selectedClass), 'Native selected-thread presentation changed');
-  const rowRecord = one(bundle.findModules(['data-sidebar-cycle-item', 'hasNavigationButton', 'isHighlighted', 'sidebar-item'])
-    .filter(record => Object.values(bundle.imports(thread)).some(ref => ref.id === record.id)), 'Native sidebar row changed');
-  const row = nativeFunction(rowRecord, Object.values(bundle.exports(rowRecord)).find(value => /FunctionExpression/.test(value.type)).start);
+  const { selectedClass, thread, rowRecord, row } = sidebarThreadRow(bundle);
   const pressOptions = row.nodes.find(node => node.type === 'ObjectExpression' && prop(node, 'onSelect') && prop(node, 'isDisabled'));
   const pressBinding = row.nodes.find(node => node.type === 'AssignmentExpression' && node.right === pressOptions)?.left.name;
   const press = row.nodes.find(node => node.type === 'CallExpression' && node.arguments[0]?.name === pressBinding);
@@ -124,6 +117,9 @@ test('native sidebar follows cold and warm wallpaper scenes while preserving nat
           document.getElementById('navigation').append(sample); const s = getComputedStyle(sample), value = [s.backgroundColor, s.backgroundImage]; sample.remove(); return value;
         });
         assert.deepEqual(cold.navigation.paint.slice(0, 2), await expectedMaterial(), `${mode}: the actual owner consumes the dedicated conversation material`);
+        assert.match(cold.selected.paint[1], /^linear-gradient/, 'Current chat uses a soft highlight');
+        assert.equal(cold.selected.paint[3], baseline.selected.paint[3], 'Current chat keeps its native shadow without an inset ring');
+        assert.notEqual(cold.selected.paint[0], cold.unselected.paint[0]);
         for (const id of Object.keys(baseline)) {
           for (const field of ['geometry', 'text', 'selected', 'control']) assert.deepEqual(cold[id][field], baseline[id][field], `${mode}/${id} retains native ${field}`);
         }
@@ -242,7 +238,7 @@ test('native sidebar follows cold and warm wallpaper scenes while preserving nat
               { decoded: true, rootFill: 'rgba(0, 0, 0, 0)', wallpaper: true, overflow: false }, 'The component preview shows decoded wallpaper beneath a ready transparent root without scrollbars');
           }
           fs.mkdirSync(process.env.WUKONG_SIDEBAR_SCENE_PREVIEW_DIRECTORY, { recursive: true });
-          await preview.screenshot({ path: path.join(process.env.WUKONG_SIDEBAR_SCENE_PREVIEW_DIRECTORY, `${mode}-sidebar-scene-palette-fixture-20261215.png`) });
+          await preview.screenshot({ path: path.join(process.env.WUKONG_SIDEBAR_SCENE_PREVIEW_DIRECTORY, `${mode}-sidebar-current-20261226.png`), clip: { x: 0, y: 0, width: 780, height: 258 } });
         } finally {
           for (const frame of preview.frames().filter(frame => frame !== preview.mainFrame())) await frame.evaluate(RESTORE_EXPRESSION);
           await preview.close();

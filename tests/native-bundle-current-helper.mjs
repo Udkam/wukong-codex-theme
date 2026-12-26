@@ -99,16 +99,30 @@ export function dotsHeaderPaintClass(bundle) {
     .filter(props => isTrue(prop(props, 'aria-hidden')) &&
     !prop(props, 'children'));
   assert.equal(decorative.length, 1, drift);
-  assert.ok(anchored.some(call => prop(call.arguments[1], 'children')), `${drift}: interactive header siblings missing`);
+  const [props] = decorative;
+  const style = prop(props, 'style');
+  const presentation = prop(props, 'className');
+  assert.equal(key(presentation.property), 'backgroundClassName');
+  const scope = ownNodes(nativeFunction(header, props.start).ast);
+  const layout = scope.find(n => n.type === 'VariableDeclarator' && n.id.name === presentation.object.name);
+  const background = nodes(layout.init).map(n => prop(n, 'backgroundClassName')).find(Boolean);
+  const interactive = jsxCalls.find(call => {
+    const p = call.arguments[1], position = prop(p, 'style');
+    if (key(position?.property) !== 'position' || !prop(p, 'children')) return false;
+    const options = scope.find(n => n.type === 'VariableDeclarator' && n.id.name === position.object.name);
+    return options && nodes(options.init).some(n => prop(n, 'position')?.name === style.name) &&
+      nodes(p).some(n => isTrue(prop(n, 'data-orbit-profile-trigger')));
+  });
+  assert.ok(interactive, `${drift}: profile control must share the decoration anchor`);
   assert.ok(headerNodes.some(node => text(node) === '[data-app-shell-main-pane]') &&
     headerNodes.some(node => node.type === 'MemberExpression' && key(node.property) === 'createPortal'),
     `${drift}: header decoration may leave the messaging-root subtree`);
 
-  const [props] = decorative;
-  const classCall = resolveLocal(props, prop(props, 'className'), value => value?.type === 'CallExpression' &&
-    value.arguments.some(argument => text(argument).split(/\s+/).includes('pointer-events-none')));
-  assert.ok(classCall, `${drift}: decoration must remain pointer-inert`);
-  const utility = classCall.arguments.flatMap(argument => text(argument).split(/\s+/))
+  assert.ok(background?.arguments.some(argument => text(argument).split(/\s+/).includes('pointer-events-none')),
+    `${drift}: decoration must remain pointer-inert`);
+  const utilities = nodes(background).flatMap(argument => text(argument).split(/\s+/));
+  assert.ok(utilities.includes('bg-[image:var(--app-shell-content-fade)]'), `${drift}: toolbar fade changed`);
+  const utility = utilities
     .find(name => name.startsWith('bg-[image:var(--app-shell-content-fade,'));
   assert.ok(utility, `${drift}: empty anchor surface no longer owns the native gradient`);
   return utility;
@@ -175,7 +189,8 @@ export const presentationHarness = (bundle, auditedPresentationModules = []) => 
     KUum: { _: () => () => null }, oyxz: { A: props => props.defaultMessage },
     RGWz: { er: () => null, pM: pass }, EGCJ: { a: pass },
     TxOL: { l: props => props.readOnlyContent ?? props.children },
-    ibLK: { U: () => false }, nsuH: { w: () => noop },
+    RKDH: { U: () => false }, UwjG: { w: () => noop },
+    S2BD: { I: () => true }, GO3v: { d: () => 1 }, aRfO: { G: react.createContext(true) },
     ZaWo: { t: () => true }, rr8P: { N: pass }, wD9O: { d: () => 'ltr' },
     Wu9C: { d: value => value },
     h6hS: { o: pass }, l2oX: { x: pass },
@@ -184,17 +199,21 @@ export const presentationHarness = (bundle, auditedPresentationModules = []) => 
   // Native dependencies are still presentation-only in the December renderer;
   // its JSX, React and motion package module IDs changed.
   Object.assign(modules, {
-    El6m: { C: chromeContext, z: surfaceContext },
+    MH4O: { C: chromeContext, z: surfaceContext },
     RGWz: { e: () => null, p: pass }, Ho8f: { H: pass },
     on57: { ...modules.on57, $: modules.on57.A },
     mbL2: { N: pass }, FNHy: { t: () => true },
     // Static motion values and layout groups. No animations or subscriptions run.
     BvM3: { d: value => value }, yqqT: { x: pass },
-    fo2r: { y: () => false },
+    KQsa: { y: () => false },
+    // Keep the native theme subscription and pointer handler inert in fixtures.
+    d8YP: { Y: () => true }, HBRO: { Y: noop },
+    SpXA: { E: (value, ...variants) => variants.includes(value) },
+    aQQo: { P: () => noop },
     // The non-loading Button fixture never includes its spinner in the DOM.
-    RFM5: { T: () => null },
+    webZ: { T: () => null },
   });
-  const pure = new Set(['osar', 'cI4i', 'rsCP', 'uWmg', 'Ips7', 'FmJi', 'v2mk', ...auditedPresentationModules]);
+  const pure = new Set(['Wxk4', 'EYD1', 'IYuX', 'jLat', ...auditedPresentationModules]);
   const load = id => {
     if (Object.hasOwn(modules, id)) return modules[id];
     if (loaded.has(id)) return loaded.get(id);

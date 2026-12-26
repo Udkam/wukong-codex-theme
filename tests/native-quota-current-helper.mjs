@@ -178,13 +178,19 @@ export const loadQuotaNative = () => {
   assert.equal(layoutRecord.length, 1, 'Native public composer layout module changed');
   const layoutRenderer = nativeFunction(layoutRecord[0], 'layoutState:');
   const surfaceRenderer = nativeFunction(layoutRecord[0], 'renderOwnSurface:');
+  // The transport now reads an optional local drag signal even without a portal.
+  const drag = surfaceRenderer.nodes.find(n => n.type === 'CallExpression' && key(callTarget(n)?.property) === 'N' &&
+    n.arguments[0]?.type === 'ConditionalExpression' && n.arguments[0].alternate?.operator === '??');
+  const dragSignal = bundle.imports(layoutRecord[0])[callTarget(drag).object.name];
+  assert.ok(bundle.exports(bundle.module(dragSignal.id)).N, 'Native drag signal reader changed');
+  harness.modules[dragSignal.id] = { N: () => null };
   const gateCall = layoutRenderer.nodes.find(node => node.type === 'CallExpression' &&
     key(callTarget(node)?.property) === 'Z' && /^\d+$/.test(text(node.arguments[0])));
   if (gateCall) {
     const member = callTarget(gateCall), imported = bundle.imports(layoutRecord[0])[member.object.name];
     const gateRecord = bundle.module(imported.id), exported = bundle.exports(gateRecord).Z;
     assert.ok(exported && nodes(exported).some(node => node.type === 'MemberExpression' && key(node.property) === 'y' &&
-      bundle.imports(gateRecord)[node.object.name]?.id === 'fo2r'),
+      bundle.imports(gateRecord)[node.object.name]?.id === 'KQsa'),
       'Native layout feature-gate state boundary changed');
     // Fixture feature gates are disabled; no Statsig client or state subscription
     // executes while the actual renderer keeps ownership and class selection.
@@ -202,7 +208,7 @@ export const loadQuotaNative = () => {
     return imported && { ...imported, name: key(callee.property) };
   };
   const stateReader = host.nodes.filter(node => node.type === 'CallExpression').map(importedCall).find(call => call?.name === 'y');
-  assert.ok(stateReader?.id === 'fo2r' && bundle.exports(bundle.module(stateReader.id)).y,
+  assert.ok(stateReader?.id === 'KQsa' && bundle.exports(bundle.module(stateReader.id)).y,
     'Native host state-read transport export changed');
   harness.modules[stateReader.id] = { y: () => false };
   const lazyCall = ownNodes(hostRecord[0].ast).find(node => node.type === 'CallExpression' &&
@@ -225,10 +231,17 @@ export const loadQuotaNative = () => {
     assert.equal(matches.length, 1, 'Native presentation renderer export association changed');
     return matches[0][0];
   };
-  const ownerCandidates = bundle.findModules(['flex w-full flex-col gap-2', 'aboveHomeActionBarInRail:']);
-  assert.ok(ownerCandidates.length && ownerCandidates.some(record => record.source.includes(`"${hostRecord[0].id}"`)), 'Native composer/banner owner changed');
-  const ownerClass = 'flex w-full flex-col gap-2';
-  const cssEntries = [...new Set([...bundle.baseStylesheets(), ...bundle.stylesheetAssets(classes.banner), ...bundle.stylesheetAssets(composerClasses.ComposerLayoutRoot)])];
+  const owners = bundle.findModules([`"${hostRecord[0].id}"`, 'bannersRef:', 'boundsRef:', 'relative w-full flex-col gap-2']);
+  assert.equal(owners.length, 1, 'Native composer/banner owner changed');
+  const bounds = nativeFunction(owners[0], 'relative w-full flex-col gap-2');
+  assert.ok(bounds.nodes.some(n => text(n) === 'hidden') && bounds.nodes.some(n => text(n) === 'flex') &&
+    nodes(owners[0].ast).some(n => n.type === 'CallExpression' && n.arguments[0]?.name === bounds.ast.id.name &&
+      prop(n.arguments[1], 'boundsRef')), 'Native composer layout must switch between hidden and flex');
+  const ownerClass = 'relative w-full flex-col gap-2 flex';
+  const messaging = bundle.stylesheetAssets(['.reply-chain-sheet', '.conversation-viewport>.messages-scroll']);
+  assert.ok(messaging.length, 'Native Dots layout stylesheet missing');
+  const cssEntries = [...new Set([...bundle.baseStylesheets(), ...bundle.stylesheetAssets(classes.banner),
+    ...bundle.stylesheetAssets(composerClasses.ComposerLayoutRoot), ...messaging])];
   const css = `${bundle.layerOrder}\n${cssEntries.map(entry => bundle.read(entry)).join('\n')}`;
   const primitiveRegistry = harness.load(composerRecord[0].id)[registryExport];
   const renderLayout = options => {
